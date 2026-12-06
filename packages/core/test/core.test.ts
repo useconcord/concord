@@ -106,6 +106,18 @@ describe("amounts", () => {
 });
 
 describe("csv", () => {
+  it.each(["", "\n", "\r\n"])("keeps the final row with line ending %j", (ending) => {
+    const separator = ending || "\n";
+    expect(parseCsv("a,b" + separator + "1,2" + ending)).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+    ]);
+  });
+
+  it("keeps a quoted final field at end of input", () => {
+    expect(parseCsv('a\n"x"')).toEqual([["a"], ["x"]]);
+  });
+
   it("handles quotes, embedded commas and CRLF", () => {
     expect(parseCsv('a,b\r\n"x, ""y""",2\r\n')).toEqual([
       ["a", "b"],
