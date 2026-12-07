@@ -20,8 +20,8 @@
   "dependencies": {
     "@concord/core": "workspace:*",
     "@hono/node-server": "^2.1.11",
-    "@stellar/stellar-sdk": "^17.4.0",
-    "hono": "^4.13.19"
+    "@stellar/stellar-sdk": "^17.5.0",
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@types/node": "^22.20.0",
