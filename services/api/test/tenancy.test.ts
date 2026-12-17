@@ -668,6 +668,34 @@ describe("accounts and sessions", () => {
     expect((await old.call("/api/auth/me")).status).toBe(401);
     expect((await new Client(h.app).call("/api/auth/reset", { body: { token, password: "yet another password" } })).status).toBe(400);
   });
+
+  it("refuses a stale x-concord-org header on reads and writes with 409 without side effects", async () => {
+    const h = harness();
+    const owner = await new Client(h.app).signUp("ann@alpha.test", "Alpha", "Ann");
+    const cat = await new Client(h.app).signUp("cat@alpha.test", "Cat Own", "Cat");
+    const ownOrgId = cat.orgId;
+    const invite = await owner.json<{ link: string }>("/api/org/invites", { body: { email: "cat@alpha.test", role: "owner" } });
+    const token = invite.link.split("/#/invite/")[1]!;
+    await cat.json("/api/auth/invites/accept", { body: { token } });
+
+    // Cat's active session is now Alpha (owner.orgId); ownOrgId is stale.
+    const stale = { "x-concord-org": ownOrgId };
+    expect((await cat.call("/api/overview", { headers: stale })).status).toBe(409);
+    expect((await cat.call("/api/assets", { method: "POST", headers: stale, body: { network: "testnet", asset: `FUND:${key()}` } })).status).toBe(409);
+    expect(
+      (await cat.call("/api/assets/FUND/notes", {
+        method: "PUT",
+        headers: stale,
+        body: { scope: "position", key: "k", fingerprint: "fp", status: "resolved", note: "note" },
+      })).status,
+    ).toBe(409);
+    expect((await cat.call("/api/org", { method: "DELETE", headers: stale, body: { confirm: "Alpha" } })).status).toBe(409);
+
+    // Matching header and no header both succeed on GET /api/overview, and Alpha still exists.
+    expect((await cat.call("/api/overview", { headers: { "x-concord-org": owner.orgId } })).status).toBe(200);
+    expect((await cat.call("/api/overview")).status).toBe(200);
+    expect((await owner.call("/api/overview")).status).toBe(200);
+  });
 });
 
 describe("teams", () => {
