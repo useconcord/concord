@@ -156,3 +156,4 @@ Coverage, the accessibility checks and the browser smoke test run only on the
 - [`docs/FAQ.md`](./docs/FAQ.md): frequently asked questions.
 - [`docs/adr/0005-hash-routing-same-origin.md`](./docs/adr/0005-hash-routing-same-origin.md): why the dashboard uses hash routing and is served from the API's origin.
 - [`docs/SECURITY-MODEL.md`](./docs/SECURITY-MODEL.md): trust boundaries, cookies, rate limits, and what an operator can see.
+- [`docs/AUTH.md`](./docs/AUTH.md): contributor overview of authentication, scrypt, sessions, workspace binding, and cookies.

@@ -46,7 +46,7 @@ the break moves.
 | `concord.ts` | The `Concord` class for one workspace: watch/unwatch/rebuild assets, `sync`, import books, `reconcile`, corporate actions, sign-off notes, controls, `auditExport` |
 | `tenants.ts` | Opens a workspace's `Concord` on demand. One SQLite file per workspace under `data/orgs/` (see [`docs/tenancy.md`](./tenancy.md)) |
 | `db.ts`, `schema.ts` | Thin wrapper over `node:sqlite` (WAL mode) and the migration lists |
-| `auth.ts`, `auth-api.ts`, `security.ts` | Accounts, memberships, sessions, invitations, reset links, Google sign-in, scrypt password hashing, signed cookies, rate limiting |
+| `auth.ts`, `auth-api.ts`, `security.ts` | Accounts, memberships, sessions, invitations, reset links, Google sign-in, scrypt password hashing, signed cookies, rate limiting ([`docs/AUTH.md`](./AUTH.md)) |
 | `api.ts` | The Hono routes. Rejects cross-origin requests; every call carries the workspace in `x-concord-org` |
 | `main.ts` | Builds the runtime, serves the built dashboard, starts the indexer loop (`CONCORD_SYNC_INTERVAL`) |
 | `cli.ts` | The `pnpm concord` commands, operating on the same data directory as the server |
