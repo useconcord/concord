@@ -668,6 +668,64 @@ describe("accounts and sessions", () => {
     expect((await old.call("/api/auth/me")).status).toBe(401);
     expect((await new Client(h.app).call("/api/auth/reset", { body: { token, password: "yet another password" } })).status).toBe(400);
   });
+
+  it("uses __Host- prefix on https cookies, deletes with matching attributes on sign-out, and omits Secure/prefix on http", async () => {
+    const parseCookie = (header: string) => {
+      const parts = header.split(";").map((p) => p.trim()).filter(Boolean);
+      const [nameVal, ...rest] = parts;
+      const eq = nameVal!.indexOf("=");
+      const name = nameVal!.slice(0, eq);
+      const value = nameVal!.slice(eq + 1);
+      const attrs = new Map<string, string>();
+      for (const a of rest) {
+        const i = a.indexOf("=");
+        if (i === -1) attrs.set(a.toLowerCase(), "");
+        else attrs.set(a.slice(0, i).toLowerCase(), a.slice(i + 1).toLowerCase());
+      }
+      return { name, value, attrs };
+    };
+
+    const httpsOrigin = "https://concord.example";
+    const httpsH = harness({ publicUrl: httpsOrigin, google: { clientId: "cid", clientSecret: "csec" } });
+    const httpsClient = new Client(httpsH.app, httpsOrigin);
+    await httpsClient.signUp("ann@example.test", "Ann");
+    const signoutRes = await httpsClient.call("/api/auth/signout", { method: "POST" });
+    expect(signoutRes.status).toBe(200);
+    const clearedHttps = parseCookie(signoutRes.headers.get("set-cookie") ?? "");
+    expect(clearedHttps.name).toBe("__Host-concord_session");
+    expect(clearedHttps.value).toBe("");
+    expect(clearedHttps.attrs.get("max-age")).toBe("0");
+    expect(clearedHttps.attrs.get("path")).toBe("/");
+    expect(clearedHttps.attrs.has("secure")).toBe(true);
+
+    const googleHttps = await httpsClient.call("/api/auth/google/start");
+    expect(googleHttps.status).toBe(302);
+    const oauthHttps = parseCookie(googleHttps.headers.get("set-cookie") ?? "");
+    expect(oauthHttps.name).toBe("__Host-concord_oauth");
+    expect(oauthHttps.attrs.has("httponly")).toBe(true);
+    expect(oauthHttps.attrs.has("secure")).toBe(true);
+    expect(oauthHttps.attrs.get("samesite")).toBe("lax");
+    expect(oauthHttps.attrs.get("max-age")).toBe("600");
+
+    const httpOrigin = "http://127.0.0.1:4400";
+    const httpH = harness({ publicUrl: httpOrigin, google: { clientId: "cid", clientSecret: "csec" } });
+    const httpClient = new Client(httpH.app, httpOrigin);
+    await httpClient.signUp("bob@example.test", "Bob");
+    const httpSignout = await httpClient.call("/api/auth/signout", { method: "POST" });
+    const clearedHttp = parseCookie(httpSignout.headers.get("set-cookie") ?? "");
+    expect(clearedHttp.name).toBe("concord_session");
+    expect(clearedHttp.attrs.get("max-age")).toBe("0");
+    expect(clearedHttp.attrs.get("path")).toBe("/");
+    expect(clearedHttp.attrs.has("secure")).toBe(false);
+
+    const googleHttp = await httpClient.call("/api/auth/google/start");
+    const oauthHttp = parseCookie(googleHttp.headers.get("set-cookie") ?? "");
+    expect(oauthHttp.name).toBe("concord_oauth");
+    expect(oauthHttp.attrs.has("httponly")).toBe(true);
+    expect(oauthHttp.attrs.has("secure")).toBe(false);
+    expect(oauthHttp.attrs.get("samesite")).toBe("lax");
+    expect(oauthHttp.attrs.get("max-age")).toBe("600");
+  });
 });
 
 describe("teams", () => {
