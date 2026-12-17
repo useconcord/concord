@@ -251,4 +251,5 @@ real password hashing at a low cost. The dashboard has no automated tests yet.
 
 Documented in [`docs/limits.md`](./limits.md): RPC history of about seven days, supply understated by
 pool/claimable/contract balances for classic assets, one process and one disk, no email ([`docs/adr/0003-no-email.md`](./adr/0003-no-email.md)). Changes
-that remove a limit should update that file.
+that remove a limit should update that file. For keeping `apps/web/src/api.ts` types in sync with
+server routes, see [`docs/contributing/web-api-types.md`](./contributing/web-api-types.md).
