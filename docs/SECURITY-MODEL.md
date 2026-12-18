@@ -104,6 +104,31 @@ exchange sends the verifier. All three values ride in the signed, short-lived
 `__Host-concord_oauth` cookie described above, so the callback can only complete in the browser
 that started the flow.
 
+### `id_token` trust assumption and its limits
+
+In `/api/auth/google/callback` (`services/api/src/auth-api.ts`), Concord decodes the `id_token`
+payload without verifying its JWS signature against Google's JWKS.
+
+- **Why this is currently accepted:** Concord exchanges the authorization code directly with
+  `https://oauth2.googleapis.com/token` over a server-to-server TLS connection (never accepting
+  an `id_token` from the browser). Under OpenID Connect Core §3.1.3.7, TLS authentication of
+  the token endpoint establishes the token's origin.
+- **Claims checked:** Even without signature verification, the callback and `Auth.googleSignIn`
+  (`services/api/src/auth.ts`) validate:
+  - `iss` is `"https://accounts.google.com"` or `"accounts.google.com"`;
+  - `aud` equals the configured `CONCORD_GOOGLE_CLIENT_ID`;
+  - `exp` is present and not expired (`exp * 1000 >= Date.now()`);
+  - `nonce` matches the value sealed in the `__Host-concord_oauth` cookie;
+  - `sub` and `email` are present;
+  - `email_verified` is strictly `true` (otherwise sign-in is rejected with `403`).
+- **What invalidates this assumption:** Any intermediary that terminates TLS on outbound
+  requests from Concord to `oauth2.googleapis.com` — such as an HTTPS-inspecting corporate
+  egress proxy, a misconfigured/compromised token-endpoint proxy, or a rogue CA trusted by the
+  host — could forge arbitrary `id_token` claims and sign in as any user. The assumption also
+  does not hold if an `id_token` is ever accepted over a front-channel (browser) flow.
+- **Planned hardening:** Verifying the `id_token` signature against Google's JWKS is tracked in
+  [#689](https://github.com/useconcord/concord/issues/689).
+
 ## What an operator with disk access can do
 
 Concord does not defend against its own host. Someone who can read `CONCORD_DATA_DIR` can:

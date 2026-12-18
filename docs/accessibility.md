@@ -56,7 +56,9 @@ While current interfaces implement foundational WCAG 2.2 AA patterns, several ar
 We enforce accessibility quality through automated checks and continuous integration:
 - **Linting:** ESLint with JSX accessibility linting rules ensures that all interactive elements carry keyboard handlers, valid ARIA attributes, and accessible labels.
 - **Component Audits:** Unit and UI tests verify that ARIA attributes (`aria-expanded`, `aria-current`, `aria-busy`) toggle correctly in response to user state changes.
-- **Automated Axe Audits:** Automated Lighthouse and `axe-core` sweeps evaluate rendered DOM trees for color contrast, landmark structure, form labeling, and heading hierarchy.
+- **Axe in unit tests:** [`apps/web/src/a11y.test.tsx`](../apps/web/src/a11y.test.tsx) renders sign-in, sign-up, the overview, every asset tab, settings, the loading skeleton and the break table with a sign-off row open, and fails on any `axe-core` violation (WCAG 2.0/2.1 A and AA plus best practices, every impact level). [`apps/web/src/a11y.app.test.tsx`](../apps/web/src/a11y.app.test.tsx) runs the whole app on a real document, so page-level rules such as one `main` landmark, the page title and the `lang` attribute are checked too. They run with the rest of the unit tests (`pnpm --filter @concord/web test`) in about ten seconds. jsdom has no layout, so `color-contrast` is switched off there; the browser audit below covers it.
+- **Known violations:** a defect that cannot be fixed in the same change is listed by rule id beside the screen it affects, with a link to its issue and the number of elements it flags (`known` in [`apps/web/src/test/axe.ts`](../apps/web/src/test/axe.ts)). The test fails if that number changes, so a fix removes the entry and a new occurrence is not hidden. No rule is switched off for every screen.
+- **Axe in the browser:** `pnpm --filter @concord/web test:a11y` runs `axe-core` through Playwright against the running app, including colour contrast, and fails on serious or critical findings. CI runs it on every pull request.
 
 ---
 

@@ -41,6 +41,7 @@ value.
 | `CONCORD_MAX_ASSETS` | `10` | A whole number, 1 to 1000 | Not a whole number, below 1, or above 1000 |
 | `CONCORD_MAX_INVITES` | `100` | A whole number, 1 to 10000 | Not a whole number, or out of range |
 | `CONCORD_PASSWORD_COST` | `32768:8:3` | `N:r:p`: N a power of two from 16384 to 1048576, r from 8 to 32, p from 1 to 16 | N, r or p is missing or out of range, or the factors need more than 128 MiB of scrypt memory |
+| `CONCORD_PASSWORD_HELP` | Unset (no contact text) | Plain text, at most 500 characters after trimming | Longer than 500 characters |
 | `CONCORD_GOOGLE_CLIENT_ID` | Unset (Google sign-in off) | An OAuth client id | Only one of the pair is set |
 | `CONCORD_GOOGLE_CLIENT_SECRET` | Unset (Google sign-in off) | That client's secret | Only one of the pair is set |
 | `CONCORD_GOOGLE_CLIENT_SECRET_FILE` | Unset | Path to a file holding the client secret (Docker or Kubernetes secret mount); one trailing newline is dropped | Set together with `CONCORD_GOOGLE_CLIENT_SECRET`, empty, or the file cannot be read |
@@ -66,7 +67,8 @@ Whole numbers are parsed with `Number()`, so `" 5 "` is read as `5` and `5.5` is
 An empty value (`NAME=`) does not always mean unset:
 
 - **Treated as unset:** every whole-number variable, `CONCORD_PORT` (falls through to `PORT`),
-  `CONCORD_PUBLIC_URL`, the four URL lists, `CONCORD_RPC_HEADERS`, `CONCORD_PASSWORD_COST`,
+  `CONCORD_PUBLIC_URL`, the four URL lists, `CONCORD_RPC_HEADERS`, `CONCORD_PASSWORD_COST`, `CONCORD_PASSWORD_HELP` (also when only
+  spaces),
   `CONCORD_EPHEMERAL`, `CONCORD_ORG`, `CONCORD_DATA_DIR`, `CONCORD_WEB_DIR`, and the Google pair
   when both are empty.
 - **Used as given:** `CONCORD_HOST`, `CONCORD_SIGNUP` and `CONCORD_DEFAULT_NETWORK` replace a
@@ -122,6 +124,10 @@ An empty value (`NAME=`) does not always mean unset:
 - **`CONCORD_PASSWORD_COST`.** Sets the scrypt work factors for new password hashes. The default
   is `DEFAULT_COST` in `security.ts`. Each stored hash keeps the factors it was made with, so
   existing passwords keep working after a change.
+- **`CONCORD_PASSWORD_HELP`.** Concord sends no email, so a forgotten password is reset with a
+  one-day link from `pnpm concord reset-link EMAIL`. The sign-in page explains this under "Forgot
+  your password?", and shows this text there to say whom to ask. `/api/auth/config` returns it as
+  `passwordHelp` (null when unset), and the page renders it as plain text, never as markup.
 - **`CONCORD_GOOGLE_CLIENT_ID`, `CONCORD_GOOGLE_CLIENT_SECRET`.** Google sign-in is offered only
   when both are set. Register `<CONCORD_PUBLIC_URL>/api/auth/google/callback` as the OAuth
   client's redirect URI.

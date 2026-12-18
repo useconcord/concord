@@ -6,6 +6,7 @@ import { Overview } from "./Overview";
 import { Settings } from "./Settings";
 import { SessionProvider, useMe, useSession } from "./session";
 import { focusRouteContent } from "./navigationFocus";
+import { TABS, useRoute, type Route, type TabKey } from "./route";
 import { Actions } from "./tabs/Actions";
 import { Controls } from "./tabs/Controls";
 import { Events } from "./tabs/Events";
@@ -29,46 +30,9 @@ import {
   when,
 } from "./ui";
 
-const TABS = [
-  ["reconciliation", "Reconciliation"],
-  ["holdings", "Holdings"],
-  ["actions", "Corporate actions"],
-  ["controls", "Controls"],
-  ["events", "Events"],
-  ["export", "Audit export"],
-] as const;
-type TabKey = (typeof TABS)[number][0];
-
-interface Route {
-  page: "home" | "asset" | "settings" | "signin" | "signup" | "invite" | "reset";
-  assetId?: string;
-  tab: TabKey;
-  token?: string;
-  query: URLSearchParams;
-}
-
-function useRoute(): Route {
-  const [hash, setHash] = useState(location.hash);
-  useEffect(() => {
-    const on = () => setHash(location.hash);
-    addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
-  }, []);
-  const [path = "", search = ""] = hash.replace(/^#/, "").split("?");
-  const [, scope, first, second] = path.split("/");
-  const base = { tab: "reconciliation" as TabKey, query: new URLSearchParams(search) };
-  if (scope === "a" && first) {
-    const known = TABS.some(([key]) => key === second);
-    return { ...base, page: "asset", assetId: first, tab: known ? (second as TabKey) : "reconciliation" };
-  }
-  if ((scope === "invite" || scope === "reset") && first) return { ...base, page: scope, token: first };
-  if (scope === "settings" || scope === "signin" || scope === "signup") return { ...base, page: scope };
-  return { ...base, page: "home" };
-}
-
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
 
-function AssetSettings({ asset, onChange, onClose }: { asset: AssetSummary; onChange: () => void; onClose: () => void }) {
+export function AssetSettings({ asset, onChange, onClose }: { asset: AssetSummary; onChange: () => void; onClose: () => void }) {
   const me = useMe();
   const [name, setName] = useState(asset.name);
   const [ignore, setIgnore] = useState(asset.ignore.join("\n"));
@@ -189,7 +153,7 @@ function AssetSettings({ asset, onChange, onClose }: { asset: AssetSummary; onCh
   );
 }
 
-function AssetHeader({ asset, onChange }: { asset: AssetSummary; onChange: () => void }) {
+export function AssetHeader({ asset, onChange }: { asset: AssetSummary; onChange: () => void }) {
   const { busy, error, run } = useAction();
   const [settings, setSettings] = useState(false);
   const rebuild = useAction();
@@ -297,27 +261,57 @@ function AssetHeader({ asset, onChange }: { asset: AssetSummary; onChange: () =>
   );
 }
 
+function formatAgo(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 5) return "just now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  return `${Math.floor(min / 60)}h ago`;
+}
+
 function Shell({ route }: { route: Route }) {
   const me = useMe();
   const { config, network, setNetwork, signOut } = useSession();
   const [data, setData] = useState<OverviewData>();
   const [error, setError] = useState<string>();
   const [tick, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<number>();
+  const [failCount, setFailCount] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const reload = () => setTick((t) => t + 1);
 
   useEffect(() => {
     let live = true;
+    setRefreshing(true);
     api<OverviewData>("/overview")
       .then((d) => {
         if (!live) return;
         setData(d);
         setError(undefined);
+        setLastUpdated(Date.now());
+        setNowMs(Date.now());
+        setFailCount(0);
       })
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => {
+        if (!live) return;
+        setError(e.message);
+        setFailCount((n) => n + 1);
+      })
+      .finally(() => {
+        if (live) setRefreshing(false);
+      });
     return () => {
       live = false;
     };
   }, [tick]);
+
+  useEffect(() => {
+    if (lastUpdated === undefined) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [lastUpdated]);
 
   // The server indexes in the background; keep the figures current without a manual refresh,
   // and look more often while an asset is still being read for the first time.
@@ -333,10 +327,13 @@ function Shell({ route }: { route: Route }) {
   }, [route.page]);
 
   const asset = data?.assets.find((a) => a.id === route.assetId);
-  // A link to an asset on the other network brings the switcher with it.
+  // A link to an asset on the other network brings the switcher with it. This follows the asset
+  // the address names, not the switcher: choosing the other network on an asset page navigates
+  // away on the next hashchange, and until then the page still names the old asset.
+  const assetNetwork = asset?.network;
   useEffect(() => {
-    if (asset && asset.network !== network) setNetwork(asset.network);
-  }, [asset, network, setNetwork]);
+    if (assetNetwork) setNetwork(assetNetwork);
+  }, [route.assetId, assetNetwork, setNetwork]);
 
   const shown = data?.assets.filter((a) => a.network === network) ?? [];
   const badge = (a: AssetSummary, key: TabKey) =>
@@ -366,6 +363,27 @@ function Shell({ route }: { route: Route }) {
                 }}
               />
             )}
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className={failCount >= 2 ? "font-medium text-warn" : "text-muted"} role="status">
+              {failCount >= 2
+                ? lastUpdated !== undefined
+                  ? `Update failing (last ${formatAgo(nowMs - lastUpdated)})`
+                  : "Update failing"
+                : lastUpdated !== undefined
+                  ? `Updated ${formatAgo(nowMs - lastUpdated)}`
+                  : refreshing
+                    ? "Updating…"
+                    : ""}
+            </span>
+            <button
+              type="button"
+              onClick={reload}
+              disabled={refreshing}
+              className="rounded border border-line px-2 py-0.5 text-xs text-muted hover:text-ink disabled:opacity-50"
+            >
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </button>
           </div>
           <nav aria-label="Assets" className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
             <a href="#/" aria-current={route.page === "home" ? "page" : undefined} className={link(route.page === "home")}>

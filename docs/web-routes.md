@@ -1,6 +1,6 @@
 # Dashboard routes and deep links
 
-The dashboard uses **URL fragments** (everything after `#`) for its client-side routes. The API serves the same built web app for all dashboard pages; routing comes from `useRoute()` in [`apps/web/src/App.tsx`](../apps/web/src/App.tsx). Copy a **full https URL**, including the fragment, when sharing a non-secret view.
+The dashboard uses **URL fragments** (everything after `#`) for its client-side routes. The API serves the same built web app for all dashboard pages; routing comes from `parseRoute()` and `useRoute()` in [`apps/web/src/route.ts`](../apps/web/src/route.ts). Copy a **full https URL**, including the fragment, when sharing a non-secret view.
 
 ## Routes
 
