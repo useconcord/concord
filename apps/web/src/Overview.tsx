@@ -195,8 +195,56 @@ function WatchForm({ network, onDone }: { network: Network; onDone: (id: string)
   );
 }
 
+type OverviewSort = "default" | "units" | "indexed" | "breaks";
+
+function totalOpenBreaks(a: AssetSummary): number {
+  return a.openBreaks.reconciliation + a.openBreaks.controls + a.openBreaks.actions;
+}
+
 export function Overview({ assets, network, onChange }: { assets: AssetSummary[]; network: Network; onChange: () => void }) {
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [needsAttention, setNeedsAttention] = useState(false);
+  const [sortBy, setSortBy] = useState<OverviewSort>("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const toggleSort = (col: Exclude<OverviewSort, "default">) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(col);
+      setSortDir("desc");
+    }
+  };
+
+  const ariaSort = (col: Exclude<OverviewSort, "default">): "ascending" | "descending" | "none" =>
+    sortBy === col ? (sortDir === "asc" ? "ascending" : "descending") : "none";
+
+  const sortArrow = (col: Exclude<OverviewSort, "default">) =>
+    sortBy === col ? (sortDir === "asc" ? " ↑" : " ↓") : "";
+
+  const q = search.trim().toLowerCase();
+  const visibleAssets = assets
+    .map((asset, index) => ({ asset, index }))
+    .filter(({ asset: a }) => !q || a.name.toLowerCase().includes(q) || a.code.toLowerCase().includes(q))
+    .filter(({ asset: a }) => !needsAttention || Boolean(a.syncError) || totalOpenBreaks(a) > 0)
+    .sort((x, y) => {
+      if (sortBy === "default") return x.index - y.index;
+      let cmp = 0;
+      if (sortBy === "breaks") {
+        cmp = totalOpenBreaks(x.asset) - totalOpenBreaks(y.asset);
+      } else if (sortBy === "units") {
+        cmp = Number(x.asset.supply || 0) - Number(y.asset.supply || 0);
+      } else {
+        const tx = x.asset.syncedAt ? Date.parse(x.asset.syncedAt) : 0;
+        const ty = y.asset.syncedAt ? Date.parse(y.asset.syncedAt) : 0;
+        cmp = tx - ty;
+      }
+      if (cmp === 0) return x.index - y.index;
+      return sortDir === "asc" ? cmp : -cmp;
+    })
+    .map(({ asset }) => asset);
+
   return (
     <div className="flex flex-col gap-8">
       <Section
@@ -226,55 +274,92 @@ export function Overview({ assets, network, onChange }: { assets: AssetSummary[]
           </Empty>
         ) : (
           assets.length > 0 && (
-            <TableWrap>
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    <th>Asset</th>
-                    <th className="r">Units outstanding</th>
-                    <th className="r">Holders</th>
-                    <th>Indexed to</th>
-                    <th>Last reconciliation</th>
-                    <th className="r">Open breaks</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assets.map((a) => {
-                    const open = a.openBreaks.reconciliation + a.openBreaks.controls + a.openBreaks.actions;
-                    const indexing = a.state === "indexing";
-                    return (
-                      <tr key={a.id}>
-                        <td>
-                          <a href={`#/a/${a.id}/reconciliation`} className="font-medium hover:text-accent">
-                            {a.name}
-                          </a>
-                          <span className="num block text-xs text-muted">{a.code}</span>
-                        </td>
-                        <td className="r">{indexing ? <span className="text-muted">…</span> : <Units value={a.supply} />}</td>
-                        <td className="r num">{indexing ? "…" : a.holderCount.toLocaleString()}</td>
-                        <td className="whitespace-nowrap text-[13px]">
-                          <span className="flex items-center gap-2">
-                            {indexing ? <Badge tone="neutral">Indexing</Badge> : when(a.syncedAt)}
-                            {a.syncError && <Badge tone="warn">Failing</Badge>}
-                          </span>
-                        </td>
-                        <td>
-                          {a.lastRun ? (
-                            <span className="flex items-center gap-2 text-[13px]">
-                              <StatusBadge status={a.lastRun.status} />
-                              {a.lastRun.asOf.slice(0, 10)}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Filter by name or code…"
+                    aria-label="Filter watched assets"
+                    className={`${inputClass} w-64`}
+                  />
+                  <label className="flex items-center gap-2 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={needsAttention}
+                      onChange={(e) => setNeedsAttention(e.target.checked)}
+                    />
+                    Needs attention
+                  </label>
+                </div>
+                <span className="text-xs text-muted">
+                  {visibleAssets.length} of {assets.length} assets
+                </span>
+              </div>
+              <TableWrap>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th className="r" aria-sort={ariaSort("units")}>
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("units")}>
+                          Units outstanding{sortArrow("units")}
+                        </button>
+                      </th>
+                      <th className="r">Holders</th>
+                      <th aria-sort={ariaSort("indexed")}>
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("indexed")}>
+                          Indexed to{sortArrow("indexed")}
+                        </button>
+                      </th>
+                      <th>Last reconciliation</th>
+                      <th className="r" aria-sort={ariaSort("breaks")}>
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("breaks")}>
+                          Open breaks{sortArrow("breaks")}
+                        </button>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleAssets.map((a) => {
+                      const open = totalOpenBreaks(a);
+                      const indexing = a.state === "indexing";
+                      return (
+                        <tr key={a.id}>
+                          <td>
+                            <a href={`#/a/${a.id}/reconciliation`} className="font-medium hover:text-accent">
+                              {a.name}
+                            </a>
+                            <span className="num block text-xs text-muted">{a.code}</span>
+                          </td>
+                          <td className="r">{indexing ? <span className="text-muted">…</span> : <Units value={a.supply} />}</td>
+                          <td className="r num">{indexing ? "…" : a.holderCount.toLocaleString()}</td>
+                          <td className="whitespace-nowrap text-[13px]">
+                            <span className="flex items-center gap-2">
+                              {indexing ? <Badge tone="neutral">Indexing</Badge> : when(a.syncedAt)}
+                              {a.syncError && <Badge tone="warn">Failing</Badge>}
                             </span>
-                          ) : (
-                            <span className="text-[13px] text-muted">No register yet</span>
-                          )}
-                        </td>
-                        <td className="r">{open > 0 ? <Badge tone="bad">{open}</Badge> : <Badge tone="ok">0</Badge>}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </TableWrap>
+                          </td>
+                          <td>
+                            {a.lastRun ? (
+                              <span className="flex items-center gap-2 text-[13px]">
+                                <StatusBadge status={a.lastRun.status} />
+                                {a.lastRun.asOf.slice(0, 10)}
+                              </span>
+                            ) : (
+                              <span className="text-[13px] text-muted">No register yet</span>
+                            )}
+                          </td>
+                          <td className="r">{open > 0 ? <Badge tone="bad">{open}</Badge> : <Badge tone="ok">0</Badge>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </div>
           )
         )}
       </Section>

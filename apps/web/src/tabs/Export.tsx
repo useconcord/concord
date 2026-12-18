@@ -45,7 +45,16 @@ export function Export({ asset }: { asset: AssetSummary }) {
       <Section title="Audit pack">
         <p className="max-w-[65ch] text-[13px] text-muted">
           One JSON file with holdings, reconciliations, corporate actions, the controls log and the event trail for the
-          period. It carries a SHA-256 digest of its content so a reviewer can confirm it was not altered.
+          period. It carries a SHA-256 digest of its content so a reviewer can confirm it was not altered. The{" "}
+          <a
+            href="https://github.com/useconcord/concord/blob/main/docs/auditor-guide.md"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-accent hover:underline"
+          >
+            auditor guide
+          </a>{" "}
+          explains each section and how to check the digest without Concord.
         </p>
         <div>
           <Button variant="primary" busy={busy} onClick={() => void get({ download: "1" }, `concord-${asset.code}-audit.json`)}>

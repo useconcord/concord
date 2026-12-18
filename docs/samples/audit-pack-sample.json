@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-17T11:02:43.929Z",
+  "generator": "concord/0.1.0",
+  "sha256": "e92d12927b025e092c50566d32f42482be4b3ca141cc9536012ce28d1565e68f",
+  "asset": {
+    "id": "CAGTJIBR24V3NLII7KUHHTRHF2TZ7YKYSZVVJDE5XCXUH6LVWQTTGATH",
+    "network": "testnet",
+    "code": "FUND",
+    "issuer": "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR",
+    "name": "Sample Fund",
+    "decimals": 7,
+    "indexedFromLedger": 1,
+    "baselineLedger": null,
+    "historyFrom": null,
+    "indexedToLedger": 100,
+    "indexedTo": "2026-10-01T01:40:00.000Z",
+    "ignoredAddresses": [],
+    "instructionWindowHours": 72,
+    "movementWindowHours": 24
+  },
+  "period": {
+    "from": "2026-10-01T00:01:00.000Z",
+    "to": "2026-10-01T00:50:00.000Z"
+  },
+  "holdings": {
+    "asOf": "2026-10-01T00:50:00.000Z",
+    "ledger": 10,
+    "supply": "150",
+    "holderCount": 2,
+    "incomplete": [],
+    "holders": [
+      {
+        "address": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+        "units": "90",
+        "share": 60,
+        "status": "active",
+        "ignored": false
+      },
+      {
+        "address": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+        "units": "60",
+        "share": 40,
+        "status": null,
+        "ignored": false
+      }
+    ]
+  },
+  "registers": [
+    {
+      "id": 1,
+      "asOf": "2026-10-01T00:40:00.000Z",
+      "source": "sample-register.csv",
+      "sha256": "367f2c120b5da90da83ccc9298fb2651bc435d9a1d7ba5e9b017573c90af8b79",
+      "positions": 2,
+      "issues": [],
+      "importedBy": null,
+      "importedAt": "2026-12-17T11:02:43.916Z"
+    }
+  ],
+  "reconciliations": [
+    {
+      "id": 1,
+      "assetId": "CAGTJIBR24V3NLII7KUHHTRHF2TZ7YKYSZVVJDE5XCXUH6LVWQTTGATH",
+      "createdAt": "2026-12-17T11:02:43.921Z",
+      "registerId": 1,
+      "registerSha256": "367f2c120b5da90da83ccc9298fb2651bc435d9a1d7ba5e9b017573c90af8b79",
+      "asOf": "2026-10-01T00:40:00.000Z",
+      "chainLedger": 10,
+      "chainSyncedAt": "2026-10-01T01:40:00.000Z",
+      "chainBehind": false,
+      "warnings": [],
+      "status": "breaks",
+      "tolerance": null,
+      "summary": {
+        "chainSupply": "150",
+        "registerTotal": "145",
+        "supplyDifference": "5",
+        "unmappedUnits": "0",
+        "grossDifference": "5",
+        "chainHolders": 2,
+        "registerHolders": 2,
+        "lines": 2,
+        "matchedLines": 1,
+        "breakCount": 2
+      },
+      "lines": [
+        {
+          "address": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+          "holderIds": [
+            "A-001"
+          ],
+          "chainUnits": "90",
+          "registerUnits": "90",
+          "difference": "0",
+          "chainStatus": "active",
+          "registerStatus": null,
+          "matched": true
+        },
+        {
+          "address": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+          "holderIds": [
+            "B-002"
+          ],
+          "chainUnits": "60",
+          "registerUnits": "55",
+          "difference": "5",
+          "chainStatus": null,
+          "registerStatus": null,
+          "matched": false
+        }
+      ],
+      "movement": {
+        "from": null,
+        "to": "2026-10-01T00:40:00.000Z",
+        "events": 3,
+        "entries": 3,
+        "matched": 3,
+        "breakCount": 0,
+        "matches": [
+          {
+            "ref": "J1",
+            "eventId": "0000000012884901888-0000000001",
+            "txHash": "tx1",
+            "by": "attributes"
+          },
+          {
+            "ref": "J2",
+            "eventId": "0000000012884901888-0000000002",
+            "txHash": "tx2",
+            "by": "attributes"
+          },
+          {
+            "ref": "J3",
+            "eventId": "0000000042949672960-0000000003",
+            "txHash": "tx3",
+            "by": "attributes"
+          }
+        ]
+      },
+      "breaks": [
+        {
+          "scope": "position",
+          "type": "QUANTITY_MISMATCH",
+          "severity": "high",
+          "key": "QUANTITY_MISMATCH:GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+          "fingerprint": "600000000|550000000",
+          "message": "On-chain balance differs from the register",
+          "address": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+          "holderIds": [
+            "B-002"
+          ],
+          "chainUnits": "60",
+          "registerUnits": "55",
+          "difference": "5",
+          "firstSeen": "2026-10-01T00:40:00.000Z",
+          "noteScope": "recon",
+          "status": "open",
+          "note": null,
+          "noteAuthor": null,
+          "noteAt": null,
+          "noteStale": false,
+          "history": [],
+          "assigneeId": null,
+          "assigneeLabel": null
+        },
+        {
+          "scope": "position",
+          "type": "SUPPLY_MISMATCH",
+          "severity": "high",
+          "key": "SUPPLY_MISMATCH",
+          "fingerprint": "1500000000|1450000000",
+          "message": "Units outstanding on-chain differ from the register total",
+          "address": null,
+          "holderIds": [],
+          "chainUnits": "150",
+          "registerUnits": "145",
+          "difference": "5",
+          "firstSeen": "2026-10-01T00:40:00.000Z",
+          "noteScope": "recon",
+          "status": "open",
+          "note": null,
+          "noteAuthor": null,
+          "noteAt": null,
+          "noteStale": false,
+          "history": [],
+          "assigneeId": null,
+          "assigneeLabel": null
+        }
+      ],
+      "coverage": {
+        "from": "2026-10-01T00:02:00.000Z",
+        "to": "2026-10-01T01:40:00.000Z",
+        "mode": "ledger",
+        "complete": true
+      },
+      "openBreaks": 2
+    }
+  ],
+  "corporateActions": [],
+  "controls": {
+    "asOf": "2026-10-01T00:50:00.000Z",
+    "summary": {
+      "controls": 1,
+      "instructed": 0,
+      "uninstructed": 1,
+      "unexecuted": 0,
+      "pending": 0
+    },
+    "records": [
+      {
+        "eventId": "0000000008589934592-0000000000",
+        "type": "authorize",
+        "account": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+        "units": null,
+        "ledger": 2,
+        "closedAt": "2026-10-01T00:02:00.000Z",
+        "txHash": "tx0",
+        "instruction": null
+      }
+    ],
+    "pending": [],
+    "unverifiable": [],
+    "breaks": [
+      {
+        "scope": "control",
+        "type": "UNINSTRUCTED_CONTROL",
+        "severity": "high",
+        "key": "UNINSTRUCTED_CONTROL:0000000008589934592-0000000000",
+        "fingerprint": "#GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U|authorize||2026-10-01T00:02:00.000Z",
+        "message": "On-chain authorize has no instruction behind it",
+        "address": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+        "ref": null,
+        "eventId": "0000000008589934592-0000000000",
+        "txHash": "tx0",
+        "noteScope": "controls",
+        "status": "open",
+        "note": null,
+        "noteAuthor": null,
+        "noteAt": null,
+        "noteStale": false,
+        "history": [],
+        "assigneeId": null,
+        "assigneeLabel": null
+      }
+    ],
+    "openBreaks": 1
+  },
+  "signoffHistory": [],
+  "events": [
+    {
+      "id": "0000000008589934592-0000000000",
+      "kind": "set_authorized",
+      "ledger": 2,
+      "closedAt": "2026-10-01T00:02:00.000Z",
+      "txHash": "tx0",
+      "from": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+      "to": null,
+      "units": null,
+      "authorized": true
+    },
+    {
+      "id": "0000000012884901888-0000000001",
+      "kind": "mint",
+      "ledger": 3,
+      "closedAt": "2026-10-01T00:03:00.000Z",
+      "txHash": "tx1",
+      "from": null,
+      "to": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+      "units": "100",
+      "authorized": null
+    },
+    {
+      "id": "0000000012884901888-0000000002",
+      "kind": "mint",
+      "ledger": 3,
+      "closedAt": "2026-10-01T00:03:00.000Z",
+      "txHash": "tx2",
+      "from": null,
+      "to": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+      "units": "50",
+      "authorized": null
+    },
+    {
+      "id": "0000000042949672960-0000000003",
+      "kind": "transfer",
+      "ledger": 10,
+      "closedAt": "2026-10-01T00:10:00.000Z",
+      "txHash": "tx3",
+      "from": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+      "to": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG",
+      "units": "10",
+      "authorized": null
+    }
+  ]
+}

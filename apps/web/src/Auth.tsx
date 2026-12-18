@@ -158,6 +158,7 @@ export function SignIn({ error }: { error?: string | undefined }) {
         </Button>
         <Google label="Continue with Google" />
       </form>
+      <ForgotPassword help={config.passwordHelp} />
       <p className="text-[13px] text-muted">
         No workspace yet?{" "}
         <a href="#/signup" className="font-medium text-accent hover:underline">
@@ -166,6 +167,61 @@ export function SignIn({ error }: { error?: string | undefined }) {
         {config.signup === "code" && ". You will need a sign-up code from the operator of this server."}
       </p>
     </Frame>
+  );
+}
+
+/** The reset token in a pasted reset link (".../#/reset/TOKEN") or a bare token, else null. */
+export function resetToken(input: string): string | null {
+  const text = input.trim();
+  const token = text.includes("/reset/") ? text.slice(text.lastIndexOf("/reset/") + "/reset/".length) : text;
+  return /^[A-Za-z0-9_-]+$/.test(token) ? token : null;
+}
+
+/**
+ * Concord sends no email, so a forgotten password is reset with a one-time link the operator
+ * issues. This says so, whom to ask (the operator's own text, shown as plain text), and takes a
+ * link or token the visitor already holds. It never asks for an email, so it reveals nothing about
+ * which accounts exist.
+ */
+export function ForgotPassword({ help }: { help?: string | null | undefined }) {
+  const [link, setLink] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const open = (e: FormEvent) => {
+    e.preventDefault();
+    const token = resetToken(link);
+    setInvalid(!token);
+    if (token) location.hash = `#/reset/${token}`;
+  };
+  return (
+    <details className="text-[13px] text-muted">
+      <summary className="cursor-pointer font-medium text-accent hover:underline">Forgot your password?</summary>
+      <div className="mt-2 flex flex-col gap-3">
+        <p>
+          This server sends no email. To set a new password, ask the operator of this server for a reset link. It works
+          once and expires after a day.
+        </p>
+        {help && <p className="whitespace-pre-line text-text">{help}</p>}
+        <form className="flex flex-col gap-2" onSubmit={open}>
+          <Field label="Already have a reset link?">
+            <input
+              value={link}
+              onChange={(e) => {
+                setLink(e.target.value);
+                setInvalid(false);
+              }}
+              placeholder="Paste the link or its code"
+              autoComplete="off"
+              className={inputClass}
+              required
+            />
+          </Field>
+          {invalid && <ErrorNote message="That is not a reset link. Paste the whole link you were sent." />}
+          <Button type="submit" className="justify-center">
+            Continue
+          </Button>
+        </form>
+      </div>
+    </details>
   );
 }
 

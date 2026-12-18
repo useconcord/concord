@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { loadConfig, PASSWORD_HELP_MAX } from "../src/config.js";
 
 describe("operator configuration safety ceilings", () => {
   it.each([
@@ -23,5 +23,18 @@ describe("operator configuration safety ceilings", () => {
     expect(loadConfig({ CONCORD_PASSWORD_COST: "131072:8:1" }).passwordCost).toEqual({ N: 131072, r: 8, p: 1 });
     expect(loadConfig({ CONCORD_PASSWORD_COST: "32768:8:3" }).passwordCost).toEqual({ N: 32768, r: 8, p: 3 });
     expect(loadConfig({})).toMatchObject({ trustProxyHops: 0, maxAssetsPerOrg: 10 });
+  });
+});
+
+describe("CONCORD_PASSWORD_HELP", () => {
+  it("is unset unless configured, and trimmed when it is", () => {
+    expect(loadConfig({}).passwordHelp).toBeUndefined();
+    expect(loadConfig({ CONCORD_PASSWORD_HELP: "   " }).passwordHelp).toBeUndefined();
+    expect(loadConfig({ CONCORD_PASSWORD_HELP: "  Ask ops on #support.  " }).passwordHelp).toBe("Ask ops on #support.");
+  });
+
+  it("rejects text over PASSWORD_HELP_MAX characters", () => {
+    expect(loadConfig({ CONCORD_PASSWORD_HELP: "x".repeat(PASSWORD_HELP_MAX) }).passwordHelp).toHaveLength(PASSWORD_HELP_MAX);
+    expect(() => loadConfig({ CONCORD_PASSWORD_HELP: "x".repeat(PASSWORD_HELP_MAX + 1) })).toThrow(/CONCORD_PASSWORD_HELP.*500/);
   });
 });

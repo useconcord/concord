@@ -28,7 +28,7 @@ Run these from the repository root:
 | `pnpm --filter @concord/web typecheck` | Check dashboard TypeScript without emitting |
 | `pnpm --filter @concord/web build` | Typecheck via `tsc -p tsconfig.json --noEmit`, then build with Vite |
 | `pnpm --filter @concord/web test` | Run Vitest component/unit tests |
-| `pnpm --filter @concord/web e2e` | Run Playwright smoke checks (requires its browser/dependencies) |
+| `pnpm --filter @concord/web e2e` | Run the Playwright smoke and golden-path checks (requires its browser/dependencies) |
 | `pnpm --filter @concord/web test:a11y` | Run Playwright accessibility checks |
 
 Scripts are defined in `apps/web/package.json`; the test environment and `src/test/setup.ts` are configured in `apps/web/vite.config.ts`.

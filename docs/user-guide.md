@@ -74,8 +74,8 @@ asset's on-chain holdings at the as-of instant (`apps/web/src/tabs/Reconciliatio
 
 - **Register export** is CSV with `holder_id` and `units`, and optionally `holder_name`, `account`
   (the holder's Stellar address) and `status` (`active` or `frozen`). Several holders may share one
-  `account` (omnibus).
-- **Register as of** is the instant the register is taken. Chain holdings are read at the same instant.
+  `account` (omnibus). [Importing a register](./importing-a-register.md) covers how each cell is read and gives a sample file.
+- **Register as of** is the instant the register is taken. Chain holdings are read at the same instant. How to choose it for an end-of-day register, and across time zones, is in [Importing a register](./importing-a-register.md#choosing-the-as-of-time).
 - **Import and reconcile** uploads the file and runs the comparison. Importing a register raises a
   reconciliation by itself; so does re-running one. Nothing reconciles on a timer.
 - The optional **transaction journal** is CSV with `ref`, `date`, `type` (`issue`, `transfer`,
@@ -189,5 +189,6 @@ and statuses are carried into the audit export.
 
 ## Where to look next
 
+- [`importing-a-register.md`](./importing-a-register.md) for the register file, the as-of time and the warnings.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) for how the code fits together.
 - [`../README.md`](../README.md) for the input file columns, [`overview.md`](./overview.md) for what Concord flags, and [`limits.md`](./limits.md) for its stated limits.

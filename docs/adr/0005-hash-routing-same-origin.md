@@ -20,7 +20,7 @@ This document explains the rationale behind these decisions, how they protect se
 
 ### 1. Hash-Based Client Routing (`#/`)
 
-The web dashboard uses hash-based client routing powered by the browser's native `hashchange` event ([`apps/web/src/App.tsx#L49-L66`]):
+The web dashboard uses hash-based client routing powered by the browser's native `hashchange` event ([`apps/web/src/route.ts`](../../apps/web/src/route.ts), `useRoute` and the pure `parseRoute`):
 
 ```typescript
 function useRoute(): Route {
@@ -37,7 +37,7 @@ function useRoute(): Route {
 
 The application defines distinct hash routes:
 - `#/` — Workspace overview and asset list ([`apps/web/src/Overview.tsx`](../../apps/web/src/Overview.tsx)).
-- `#/a/:assetId/:tab` — Asset view across tabs: `reconciliation`, `holdings`, `actions`, `controls`, `events`, `export` ([`apps/web/src/App.tsx#L31-L39,L59-L61`]).
+- `#/a/:assetId/:tab` — Asset view across tabs: `reconciliation`, `holdings`, `actions`, `controls`, `events`, `export` ([`apps/web/src/route.ts`](../../apps/web/src/route.ts), `TABS` and `parseRoute`).
 - `#/settings` — Workspace settings, team management, and invitations ([`apps/web/src/Settings.tsx`](../../apps/web/src/Settings.tsx)).
 - `#/signin` and `#/signup` — User authentication ([`apps/web/src/Auth.tsx`](../../apps/web/src/Auth.tsx)).
 - `#/invite/:token` — Workspace invitation acceptance ([`apps/web/src/Auth.tsx#L224-L311`]).

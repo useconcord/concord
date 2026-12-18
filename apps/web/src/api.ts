@@ -33,24 +33,83 @@ async function failure(res: Response, fallback: string, path: string): Promise<A
   return new ApiError(detail?.error ?? `${fallback} (${res.status})`, res.status);
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  let res: Response;
+/** How long a call may take before it is given up on. Uploads read and parse a whole file, so they get longer. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+export const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+/** The routes the server treats as uploads (see the body limits in the API). */
+const UPLOAD_PATH = /\/(registers|journal|instructions)$/;
+
+export interface ApiInit {
+  method?: string;
+  body?: unknown;
+  /** Lets the caller cancel the call, for example when the page it was made for is gone. */
+  signal?: AbortSignal;
+  /** Overrides the time limit, in milliseconds. */
+  timeoutMs?: number;
+}
+
+/** A call that never reached the server. Kept apart so that only these are ever retried. */
+class Unreachable extends ApiError {}
+
+async function attempt<T>(path: string, method: string, init: ApiInit, timeoutMs: number): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  // A timer of our own rather than AbortSignal.timeout, so one limit covers the answer and the reading of its body.
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const cancel = () => controller.abort();
+  if (init.signal?.aborted) cancel();
+  else init.signal?.addEventListener("abort", cancel, { once: true });
+  const stopped = () =>
+    new ApiError(
+      timedOut ? "The Concord server did not answer in time. Try again." : "The request was cancelled.",
+      0,
+    );
   try {
-    res = await fetch(`/api${path}`, {
-      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-      headers: headers(init.body !== undefined),
-      credentials: "same-origin",
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    });
-  } catch {
-    throw new ApiError("The Concord server is not reachable. Check your connection and try again.", 0);
+    let res: Response;
+    try {
+      res = await fetch(`/api${path}`, {
+        method,
+        headers: headers(init.body !== undefined),
+        credentials: "same-origin",
+        signal: controller.signal,
+        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      });
+    } catch {
+      if (controller.signal.aborted) throw stopped();
+      throw new Unreachable("The Concord server is not reachable. Check your connection and try again.", 0);
+    }
+    try {
+      if (!res.ok) throw await failure(res, "Request failed", path);
+      if (res.status === 204) return undefined as T;
+      try {
+        return (await res.json()) as T;
+      } catch {
+        if (controller.signal.aborted) throw stopped();
+        throw new ApiError("The server sent an unexpected response.", res.status);
+      }
+    } catch (e) {
+      if (controller.signal.aborted && !(e instanceof ApiError && e.status !== 0)) throw stopped();
+      throw e;
+    }
+  } finally {
+    clearTimeout(timer);
+    init.signal?.removeEventListener("abort", cancel);
   }
-  if (!res.ok) throw await failure(res, "Request failed", path);
-  if (res.status === 204) return undefined as T;
+}
+
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  const method = init.method ?? (init.body === undefined ? "GET" : "POST");
+  const timeoutMs = init.timeoutMs ?? (method !== "GET" && UPLOAD_PATH.test(path) ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   try {
-    return (await res.json()) as T;
-  } catch {
-    throw new ApiError("The server sent an unexpected response.", res.status);
+    return await attempt<T>(path, method, init, timeoutMs);
+  } catch (e) {
+    // A read that never got through may be repeated once. Anything that writes is never repeated: the
+    // server may have acted on it before the connection dropped. A timeout or a cancel is not repeated either.
+    if (method === "GET" && e instanceof Unreachable && !init.signal?.aborted) return attempt<T>(path, method, init, timeoutMs);
+    throw e;
   }
 }
 
@@ -83,6 +142,8 @@ export interface AuthConfig {
   ephemeral: boolean;
   networks: Network[];
   defaultNetwork: Network;
+  /** The operator's "whom to ask for a reset link" text, or null when not configured. Plain text. */
+  passwordHelp: string | null;
 }
 
 export type Role = "owner" | "member";
@@ -114,6 +175,17 @@ export interface Candidate {
 export interface Issue {
   line: number;
   message: string;
+}
+
+export interface ImportedInstruction {
+  ref: string;
+  type: "authorize" | "freeze" | "unfreeze" | "clawback";
+  account: string;
+  issuedAt: string;
+  approvedBy?: string | null;
+  units?: string | null;
+  reason?: string | null;
+  matched?: boolean;
 }
 
 export interface RegisterFile {
@@ -159,6 +231,15 @@ export interface Overview {
   assets: AssetSummary[];
 }
 
+export interface BreakHistoryEntry {
+  status: "open" | "acknowledged" | "resolved";
+  note: string;
+  author: string;
+  at: string;
+  stale?: boolean;
+  fingerprint?: string;
+}
+
 export interface Break {
   scope: string;
   type: string;
@@ -182,6 +263,7 @@ export interface Break {
   noteAuthor: string | null;
   noteAt: string | null;
   noteStale: boolean;
+  history?: BreakHistoryEntry[];
 }
 
 export interface RunLine {
@@ -193,6 +275,13 @@ export interface RunLine {
   chainStatus: string | null;
   registerStatus: string | null;
   matched: boolean;
+}
+
+export interface MovementMatch {
+  ref: string;
+  eventId: string;
+  txHash: string;
+  by: "tx_hash" | "attributes";
 }
 
 export interface Run {
@@ -218,7 +307,14 @@ export interface Run {
     breakCount: number;
   };
   lines: RunLine[];
-  movement: { from: string | null; to: string; events: number; entries: number; matched: number } | null;
+  movement: {
+    from: string | null;
+    to: string;
+    events: number;
+    entries: number;
+    matched: number;
+    matches?: MovementMatch[];
+  } | null;
   breaks: Break[];
   openBreaks: number;
 }
@@ -260,7 +356,12 @@ export interface Action {
   params: Record<string, unknown>;
   state: "scheduled" | "pending" | "clean" | "breaks";
   reconciledAt: string | null;
-  snapshot: { ledger: number; takenAt: string; holderCount: number } | null;
+  snapshot: {
+    ledger: number;
+    takenAt: string;
+    holderCount: number;
+    holders?: Array<{ address: string; units: string }>;
+  } | null;
   result: {
     reconciledThrough: string | null;
     warnings: string[];

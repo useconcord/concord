@@ -78,7 +78,7 @@ jobs:
           done
           curl --fail http://127.0.0.1:4173/ > /dev/null
           pnpm --filter @concord/web test:a11y
-      - name: Browser smoke test
+      - name: Browser smoke and golden-path tests
         if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
         run: pnpm e2e
       - name: Upload Playwright traces
