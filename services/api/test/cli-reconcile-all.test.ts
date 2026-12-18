@@ -152,7 +152,8 @@ describe("reconcile-all", () => {
     addRegisterBreak(dir);
     expect(cli(dir, ["reconcile-all", "--org", ORG_ID, "--json"], LOOPBACK).status).toBe(0);
     expect(cli(dir, ["reconcile-all", "--org", ORG_ID, "--json", "--fail-on-breaks"], LOOPBACK).status).toBe(2);
-  });
+    // Two CLI processes: a loaded runner needs more than the default 5 seconds.
+  }, 20_000);
 
   it("continues past an asset that fails and reports its error", () => {
     const dir = seed();

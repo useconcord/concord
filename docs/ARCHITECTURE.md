@@ -46,7 +46,7 @@ the break moves.
 | `concord.ts` | The `Concord` class for one workspace: watch/unwatch/rebuild assets, `sync`, import books, `reconcile`, corporate actions, sign-off notes, controls, `auditExport` |
 | `tenants.ts` | Opens a workspace's `Concord` on demand. One SQLite file per workspace under `data/orgs/` (see [`docs/tenancy.md`](./tenancy.md)) |
 | `db.ts`, `schema.ts` | Thin wrapper over `node:sqlite` (WAL mode) and the migration lists |
-| `auth.ts`, `auth-api.ts`, `security.ts` | Accounts, memberships, sessions, invitations, reset links, Google sign-in, scrypt password hashing, signed cookies, rate limiting |
+| `auth.ts`, `auth-api.ts`, `security.ts` | Accounts, memberships, sessions, invitations, reset links, Google sign-in, scrypt password hashing, signed cookies, rate limiting ([`docs/AUTH.md`](./AUTH.md)) |
 | `api.ts` | The Hono routes. Rejects cross-origin requests; every call carries the workspace in `x-concord-org` |
 | `main.ts` | Builds the runtime, serves the built dashboard, starts the indexer loop (`CONCORD_SYNC_INTERVAL`) |
 | `cli.ts` | The `pnpm concord` commands, operating on the same data directory as the server |
@@ -251,4 +251,19 @@ real password hashing at a low cost. The dashboard has no automated tests yet.
 
 Documented in [`docs/limits.md`](./limits.md): RPC history of about seven days, supply understated by
 pool/claimable/contract balances for classic assets, one process and one disk, no email ([`docs/adr/0003-no-email.md`](./adr/0003-no-email.md)). Changes
-that remove a limit should update that file.
+that remove a limit should update that file. For keeping `apps/web/src/api.ts` types in sync with
+server routes, see [`docs/contributing/web-api-types.md`](./contributing/web-api-types.md).
+
+### In-memory rate limits and process-local state
+
+`RateLimiter` (`services/api/src/security.ts`) keeps all rate-limit and sign-in lockout windows in
+process memory, and `Signer` generates a fresh HMAC secret per process for the `__Host-concord_oauth`
+cookie:
+
+- **Restarts clear counters:** Every process restart — including free-plan sleep/restart cycles on
+  platforms like Render — resets all rate-limit counters and active sign-in lockouts.
+- **No horizontal scaling:** Running two instances behind a load balancer splits traffic across
+  separate in-memory counters (halving per-IP/per-email rate-limit protection) and causes Google OAuth
+  callbacks to fail if they hit a different instance than `/api/auth/google/start`.
+- **Planned persistence:** Backing the rate limiter with `control.db` for restarts and multi-instance
+  deployments is tracked in [#695](https://github.com/useconcord/concord/issues/695).

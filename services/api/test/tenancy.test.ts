@@ -16,10 +16,28 @@ import { Db } from "../src/db.js";
 import { createServerApp, openRuntime } from "../src/main.js";
 import { CONTROL_MIGRATIONS, ORG_MIGRATIONS } from "../src/schema.js";
 import { Tenants, fileStore, memoryStore, type OrgStore } from "../src/tenants.js";
-import { Client, FakeChain, MAINNET_PASSPHRASE, ORIGIN, PASSPHRASE, at, harness, key, u, type Harness } from "./helpers.js";
+import {
+  Client,
+  FakeChain,
+  MAINNET_PASSPHRASE,
+  ORIGIN,
+  PASSPHRASE,
+  at,
+  harness,
+  key,
+  u,
+  type Harness,
+} from "./helpers.js";
 
 /** Strings that exist only in workspace A. None may ever reach workspace B. */
-const MARKERS = ["ALPHA-HOLDER-7", "Northgate Secret Trust", "alpha sign-off note", "J-ALPHA", "I-ALPHA", "Alpha Capital"];
+const MARKERS = [
+  "ALPHA-HOLDER-7",
+  "Northgate Secret Trust",
+  "alpha sign-off note",
+  "J-ALPHA",
+  "I-ALPHA",
+  "Alpha Capital",
+];
 
 /** SHA-256 of each shipped migration, in order. A changed entry means a shipped migration was edited. */
 const ORG_MIGRATION_DIGESTS = [
@@ -71,10 +89,15 @@ async function seed(): Promise<Seeded> {
   const asset = await ws.watchAsset({ network: "testnet", asset: `FUND:${issuer}`, fromLedger: 1 });
   h.chain.push(asset.id, "mint", 3, { to: holder, amount: u(100) });
   h.chain.push(asset.id, "clawback", 5, { from: holder, amount: u(1) });
-  const imported = await a.json<{ registerId: number; run: { id: number; breaks: Array<{ key: string; fingerprint: string }> } }>(
-    "/api/assets/FUND/registers",
-    { body: { csv: `holder_id,holder_name,account,units\nALPHA-HOLDER-7,Northgate Secret Trust,${holder},90\n`, asOf: at(40) } },
-  );
+  const imported = await a.json<{
+    registerId: number;
+    run: { id: number; breaks: Array<{ key: string; fingerprint: string }> };
+  }>("/api/assets/FUND/registers", {
+    body: {
+      csv: `holder_id,holder_name,account,units\nALPHA-HOLDER-7,Northgate Secret Trust,${holder},90\n`,
+      asOf: at(40),
+    },
+  });
   await a.json("/api/assets/FUND/journal", {
     body: { csv: `ref,date,type,from_account,to_account,units\nJ-ALPHA,${at(3)},issue,,${holder},100\n` },
   });
@@ -84,12 +107,28 @@ async function seed(): Promise<Seeded> {
   const brk = imported.run.breaks[0]!;
   await a.json("/api/assets/FUND/notes", {
     method: "PUT",
-    body: { scope: "recon", key: brk.key, fingerprint: brk.fingerprint, status: "acknowledged", note: "alpha sign-off note" },
+    body: {
+      scope: "recon",
+      key: brk.key,
+      fingerprint: brk.fingerprint,
+      status: "acknowledged",
+      note: "alpha sign-off note",
+    },
   });
   const action = await a.json<{ id: number }>("/api/assets/FUND/actions", {
     body: { type: "split", recordTime: at(10), num: "2", den: "1" },
   });
-  return { h, a, b, assetId: asset.id, issuer, holder, runId: imported.run.id, registerId: imported.registerId, actionId: action.id };
+  return {
+    h,
+    a,
+    b,
+    assetId: asset.id,
+    issuer,
+    holder,
+    runId: imported.run.id,
+    registerId: imported.registerId,
+    actionId: action.id,
+  };
 }
 
 type Probe = { method: string; path: string; body?: unknown };
@@ -97,7 +136,11 @@ type Probe = { method: string; path: string; body?: unknown };
 /** One request per workspace route, aimed at workspace A's ids. */
 function probes(s: Seeded): Record<string, Probe> {
   const id = s.assetId;
-  const p = (method: string, path: string, body?: unknown): Probe => ({ method, path, ...(body === undefined ? {} : { body }) });
+  const p = (method: string, path: string, body?: unknown): Probe => ({
+    method,
+    path,
+    ...(body === undefined ? {} : { body }),
+  });
   return {
     "GET /api/org/members": p("GET", "/api/org/members"),
     "POST /api/org/invites": p("POST", "/api/org/invites", { email: "new@beta.test" }),
@@ -128,29 +171,58 @@ function probes(s: Seeded): Record<string, Probe> {
     "GET /api/assets/:id/events": p("GET", `/api/assets/${id}/events`),
     "GET /api/templates/:kind": p("GET", "/api/templates/register"),
     "GET /api/assets/:id/registers": p("GET", `/api/assets/${id}/registers`),
-    "POST /api/assets/:id/registers": p("POST", `/api/assets/${id}/registers`, { csv: "holder_id,units\nX,1\n", asOf: at(1) }),
+    "POST /api/assets/:id/registers": p("POST", `/api/assets/${id}/registers`, {
+      csv: "holder_id,units\nX,1\n",
+      asOf: at(1),
+    }),
     "DELETE /api/assets/:id/registers/:registerId": p("DELETE", `/api/assets/${id}/registers/${s.registerId}`),
-    "POST /api/assets/:id/registers/preview": p("POST", `/api/assets/${id}/registers/preview`, { csv: "holder_id,units\nX,1\n", asOf: at(1) }),
-    "POST /api/assets/:id/journal/preview": p("POST", `/api/assets/${id}/journal/preview`, { csv: "ref,date,type,units\n" }),
-    "POST /api/assets/:id/instructions/preview": p("POST", `/api/assets/${id}/instructions/preview`, { csv: "ref,type,account,issued_at\n" }),
+    "POST /api/assets/:id/registers/preview": p("POST", `/api/assets/${id}/registers/preview`, {
+      csv: "holder_id,units\nX,1\n",
+      asOf: at(1),
+    }),
+    "POST /api/assets/:id/journal/preview": p("POST", `/api/assets/${id}/journal/preview`, {
+      csv: "ref,date,type,units\n",
+    }),
+    "POST /api/assets/:id/instructions/preview": p("POST", `/api/assets/${id}/instructions/preview`, {
+      csv: "ref,type,account,issued_at\n",
+    }),
     "POST /api/assets/:id/journal": p("POST", `/api/assets/${id}/journal`, { csv: "ref,date,type,units\n" }),
-    "POST /api/assets/:id/instructions": p("POST", `/api/assets/${id}/instructions`, { csv: "ref,type,account,issued_at\n" }),
+    "POST /api/assets/:id/instructions": p("POST", `/api/assets/${id}/instructions`, {
+      csv: "ref,type,account,issued_at\n",
+    }),
     "DELETE /api/assets/:id/journal/:entryRef": p("DELETE", `/api/assets/${id}/journal/J-ALPHA`),
     "DELETE /api/assets/:id/instructions/:instructionRef": p("DELETE", `/api/assets/${id}/instructions/I-ALPHA`),
     "GET /api/assets/:id/reconciliations": p("GET", `/api/assets/${id}/reconciliations`),
-    "POST /api/assets/:id/reconciliations": p("POST", `/api/assets/${id}/reconciliations`, { registerId: s.registerId }),
+    "POST /api/assets/:id/reconciliations": p("POST", `/api/assets/${id}/reconciliations`, {
+      registerId: s.registerId,
+    }),
     "GET /api/reconciliations/:id": p("GET", `/api/reconciliations/${s.runId}`),
     "GET /api/reconciliations/:id/report": p("GET", `/api/reconciliations/${s.runId}/report`),
     "GET /api/assets/:id/actions": p("GET", `/api/assets/${id}/actions`),
-    "POST /api/assets/:id/actions": p("POST", `/api/assets/${id}/actions`, { type: "split", recordTime: at(1), num: "2", den: "1" }),
+    "POST /api/assets/:id/actions": p("POST", `/api/assets/${id}/actions`, {
+      type: "split",
+      recordTime: at(1),
+      num: "2",
+      den: "1",
+    }),
     "GET /api/actions/:id": p("GET", `/api/actions/${s.actionId}`),
     "DELETE /api/actions/:id": p("DELETE", `/api/actions/${s.actionId}`),
     "POST /api/actions/:id/reconcile": p("POST", `/api/actions/${s.actionId}/reconcile`),
     "POST /api/actions/:id/void": p("POST", `/api/actions/${s.actionId}/void`, { reason: "tenancy probe" }),
     "GET /api/assets/:id/controls": p("GET", `/api/assets/${id}/controls`),
-    "PUT /api/assets/:id/notes": p("PUT", `/api/assets/${id}/notes`, { scope: "recon", key: "k", fingerprint: "f", status: "resolved", note: "n" }),
+    "PUT /api/assets/:id/notes": p("PUT", `/api/assets/${id}/notes`, {
+      scope: "recon",
+      key: "k",
+      fingerprint: "f",
+      status: "resolved",
+      note: "n",
+    }),
     "GET /api/assets/:id/notes/history": p("GET", `/api/assets/${id}/notes/history`),
-    "PUT /api/assets/:id/notes/assignee": p("PUT", `/api/assets/${id}/notes/assignee`, { scope: "recon", key: "k", assigneeId: s.a.userId }),
+    "PUT /api/assets/:id/notes/assignee": p("PUT", `/api/assets/${id}/notes/assignee`, {
+      scope: "recon",
+      key: "k",
+      assigneeId: s.a.userId,
+    }),
     "GET /api/assets/:id/breaks": p("GET", `/api/assets/${id}/breaks`),
     "GET /api/assets/:id/export": p("GET", `/api/assets/${id}/export`),
   };
@@ -195,7 +267,10 @@ describe("workspace isolation", () => {
 
     for (const name of routes) {
       const probe = table[name]!;
-      const res = await s.b.call(probe.path, { method: probe.method, ...(probe.body === undefined ? {} : { body: probe.body }) });
+      const res = await s.b.call(probe.path, {
+        method: probe.method,
+        ...(probe.body === undefined ? {} : { body: probe.body }),
+      });
       const text = await res.text();
       for (const marker of [...MARKERS, s.holder]) expect(text, `${name} leaked ${marker}`).not.toContain(marker);
       if (probe.path.includes(s.assetId) || /\/(reconciliations|actions)\/\d+/.test(probe.path)) {
@@ -203,7 +278,9 @@ describe("workspace isolation", () => {
       }
     }
     // Workspace A is exactly as it was.
-    const run = await s.a.json<{ breaks: Array<{ note: string; holderIds: string[] }> }>(`/api/reconciliations/${s.runId}`);
+    const run = await s.a.json<{ breaks: Array<{ note: string; holderIds: string[] }> }>(
+      `/api/reconciliations/${s.runId}`,
+    );
     expect(run.breaks[0]).toMatchObject({ note: "alpha sign-off note", holderIds: ["ALPHA-HOLDER-7"] });
     const members = await s.a.json<{ members: Array<{ email: string; role: string }> }>("/api/org/members");
     expect(members.members).toEqual([expect.objectContaining({ email: "ann@alpha.test", role: "owner" })]);
@@ -216,7 +293,10 @@ describe("workspace isolation", () => {
     const s = await seed();
     const anonymous = new Client(s.h.app);
     for (const [name, probe] of Object.entries(probes(s))) {
-      const res = await anonymous.call(probe.path, { method: probe.method, ...(probe.body === undefined ? {} : { body: probe.body }) });
+      const res = await anonymous.call(probe.path, {
+        method: probe.method,
+        ...(probe.body === undefined ? {} : { body: probe.body }),
+      });
       expect(res.status, name).toBe(401);
     }
   });
@@ -224,7 +304,12 @@ describe("workspace isolation", () => {
   it("keeps two workspaces watching the same contract apart", async () => {
     const s = await seed();
     const wsB = s.h.tenants.forOrg(s.b.orgId);
-    const theirs = await wsB.watchAsset({ network: "testnet", asset: `FUND:${s.issuer}`, fromLedger: 4, ignore: [s.holder] });
+    const theirs = await wsB.watchAsset({
+      network: "testnet",
+      asset: `FUND:${s.issuer}`,
+      fromLedger: 4,
+      ignore: [s.holder],
+    });
     expect(theirs.id).toBe(s.assetId);
     await wsB.sync(theirs.id);
 
@@ -258,7 +343,12 @@ describe("workspace isolation", () => {
     const temp = mkdtempSync(join(tmpdir(), "concord-for-org-"));
     const orgDir = join(temp, "orgs");
     try {
-      const tenants = new Tenants(fileStore(temp), {}, () => true, () => []);
+      const tenants = new Tenants(
+        fileStore(temp),
+        {},
+        () => true,
+        () => [],
+      );
       const valid = "0123456789abcdef";
 
       // Regex-only rejection proven by known being true:
@@ -286,7 +376,12 @@ describe("workspace isolation", () => {
       expect(a).toBe(b);
 
       // When known returns false, even a structurally valid id throws
-      const unknownTenants = new Tenants(fileStore(temp), {}, () => false, () => []);
+      const unknownTenants = new Tenants(
+        fileStore(temp),
+        {},
+        () => false,
+        () => [],
+      );
       expect(() => unknownTenants.forOrg(valid)).toThrow(/no such workspace/);
 
       // A store whose open throws propagates and is retried, not cached
@@ -299,7 +394,12 @@ describe("workspace isolation", () => {
         },
         remove: () => {},
       };
-      const retrying = new Tenants(retryStore, {}, () => true, () => []);
+      const retrying = new Tenants(
+        retryStore,
+        {},
+        () => true,
+        () => [],
+      );
       expect(() => retrying.forOrg(valid)).toThrow("transient open failure");
       expect(attempts).toBe(1);
 
@@ -317,9 +417,19 @@ describe("workspace isolation", () => {
 
   it("refuses a database that belongs to another workspace", () => {
     const shared = new Db(":memory:", ORG_MIGRATIONS);
-    const tenants = new Tenants({ open: () => shared, remove: () => {} }, {}, () => true, () => []);
+    const tenants = new Tenants(
+      { open: () => shared, remove: () => {} },
+      {},
+      () => true,
+      () => [],
+    );
     tenants.forOrg("aaaaaaaaaaaaaaaa");
-    const again = new Tenants({ open: () => shared, remove: () => {} }, {}, () => true, () => []);
+    const again = new Tenants(
+      { open: () => shared, remove: () => {} },
+      {},
+      () => true,
+      () => [],
+    );
     expect(() => again.forOrg("bbbbbbbbbbbbbbbb")).toThrow(/belongs to aaaaaaaaaaaaaaaa/);
   });
 
@@ -331,7 +441,12 @@ describe("workspace isolation", () => {
     const beta = "bbbbbbbbbbbbbbbb";
     const stale = "cccccccccccccccc";
     const known = new Set([alpha, beta]);
-    const tenants = new Tenants(fileStore(temp), {}, (id) => known.has(id), () => [...known]);
+    const tenants = new Tenants(
+      fileStore(temp),
+      {},
+      (id) => known.has(id),
+      () => [...known],
+    );
     const paths = (id: string) => [`${id}.db`, `${id}.db-wal`, `${id}.db-shm`];
     const files = () => readdirSync(orgDir).sort();
 
@@ -394,7 +509,16 @@ describe("workspace isolation", () => {
         },
         remove: (orgId) => void removed.push(orgId),
       };
-      return { tenants: new Tenants(store, {}, () => true, () => [alpha, beta]), closed, removed };
+      return {
+        tenants: new Tenants(
+          store,
+          {},
+          () => true,
+          () => [alpha, beta],
+        ),
+        closed,
+        removed,
+      };
     }
 
     it("closes every open workspace once, and closing again does nothing", () => {
@@ -485,7 +609,13 @@ describe("workspace isolation", () => {
     expect((await s.a.call("/api/overview")).status).toBe(401);
     expect(() => s.h.tenants.forOrg(s.a.orgId)).toThrow(/no such workspace/);
     // The sole member's account went with it, so the address is free again.
-    expect((await new Client(s.h.app).call("/api/auth/signin", { body: { email: "ann@alpha.test", password: "correct horse battery" } })).status).toBe(401);
+    expect(
+      (
+        await new Client(s.h.app).call("/api/auth/signin", {
+          body: { email: "ann@alpha.test", password: "correct horse battery" },
+        })
+      ).status,
+    ).toBe(401);
     expect((await s.b.call("/api/overview")).status).toBe(200);
   });
 
@@ -507,7 +637,12 @@ describe("workspace isolation", () => {
       remove: (id: string) => dbs.delete(id),
     };
 
-    const tenants = new Tenants(store, { testnet: { passphrase: PASSPHRASE, chain } }, () => true, () => orgIds);
+    const tenants = new Tenants(
+      store,
+      { testnet: { passphrase: PASSPHRASE, chain } },
+      () => true,
+      () => orgIds,
+    );
 
     try {
       const w1 = tenants.forOrg(org1);
@@ -608,18 +743,29 @@ describe("accounts and sessions", () => {
     const h = harness();
     await new Client(h.app).signUp("ann@example.test", "Ann");
     const client = new Client(h.app);
-    const weak = await client.call("/api/auth/signup", { body: { email: "b@example.test", name: "B", password: "short", orgName: "B" } });
+    const weak = await client.call("/api/auth/signup", {
+      body: { email: "b@example.test", name: "B", password: "short", orgName: "B" },
+    });
     expect(weak.status).toBe(400);
-    const dup = await client.call("/api/auth/signup", { body: { email: "ANN@example.test", name: "B", password: "correct horse battery", orgName: "B" } });
+    const dup = await client.call("/api/auth/signup", {
+      body: { email: "ANN@example.test", name: "B", password: "correct horse battery", orgName: "B" },
+    });
     expect(dup.status).toBe(409);
 
-    const unknown = await client.call("/api/auth/signin", { body: { email: "nobody@example.test", password: "correct horse battery" } });
-    const wrong = await client.call("/api/auth/signin", { body: { email: "ann@example.test", password: "incorrect horse" } });
+    const unknown = await client.call("/api/auth/signin", {
+      body: { email: "nobody@example.test", password: "correct horse battery" },
+    });
+    const wrong = await client.call("/api/auth/signin", {
+      body: { email: "ann@example.test", password: "incorrect horse" },
+    });
     expect(unknown.status).toBe(401);
     expect(await unknown.json()).toEqual(await wrong.json());
 
-    for (let i = 0; i < 9; i++) await client.call("/api/auth/signin", { body: { email: "ann@example.test", password: "nope nope nope" } });
-    const locked = await client.call("/api/auth/signin", { body: { email: "ann@example.test", password: "correct horse battery" } });
+    for (let i = 0; i < 9; i++)
+      await client.call("/api/auth/signin", { body: { email: "ann@example.test", password: "nope nope nope" } });
+    const locked = await client.call("/api/auth/signin", {
+      body: { email: "ann@example.test", password: "correct horse battery" },
+    });
     expect(locked.status).toBe(429);
     expect(Number(locked.headers.get("retry-after"))).toBeGreaterThan(0);
   });
@@ -629,8 +775,12 @@ describe("accounts and sessions", () => {
     const first = await new Client(h.app).signUp("ann@example.test", "Ann");
     const second = new Client(h.app);
     await second.json("/api/auth/signin", { body: { email: "ann@example.test", password: "correct horse battery" } });
-    expect((await first.call("/api/auth/password", { body: { current: "wrong", next: "another long password" } })).status).toBe(400);
-    await first.json("/api/auth/password", { body: { current: "correct horse battery", next: "another long password" } });
+    expect(
+      (await first.call("/api/auth/password", { body: { current: "wrong", next: "another long password" } })).status,
+    ).toBe(400);
+    await first.json("/api/auth/password", {
+      body: { current: "correct horse battery", next: "another long password" },
+    });
     expect((await second.call("/api/auth/me")).status).toBe(401);
     expect((await first.call("/api/auth/me")).status).toBe(200);
 
@@ -654,7 +804,9 @@ describe("accounts and sessions", () => {
     expect((await new Client(h.app).call("/api/auth/signup", { body })).status).toBe(403);
     const code = h.auth.createSignupCode("for A");
     expect((await new Client(h.app).call("/api/auth/signup", { body: { ...body, code } })).status).toBe(201);
-    const reuse = await new Client(h.app).call("/api/auth/signup", { body: { ...body, email: "b@example.test", code } });
+    const reuse = await new Client(h.app).call("/api/auth/signup", {
+      body: { ...body, email: "b@example.test", code },
+    });
     expect(reuse.status).toBe(403);
   });
 
@@ -663,10 +815,162 @@ describe("accounts and sessions", () => {
     const old = await new Client(h.app).signUp("ann@example.test", "Ann");
     const token = h.auth.createResetToken("ann@example.test");
     const fresh = new Client(h.app);
-    expect((await fresh.call("/api/auth/reset", { body: { token, password: "a brand new password" } })).status).toBe(200);
+    expect((await fresh.call("/api/auth/reset", { body: { token, password: "a brand new password" } })).status).toBe(
+      200,
+    );
     expect((await fresh.call("/api/auth/me")).status).toBe(200);
     expect((await old.call("/api/auth/me")).status).toBe(401);
-    expect((await new Client(h.app).call("/api/auth/reset", { body: { token, password: "yet another password" } })).status).toBe(400);
+    expect(
+      (await new Client(h.app).call("/api/auth/reset", { body: { token, password: "yet another password" } })).status,
+    ).toBe(400);
+  });
+
+  it("expires reset tokens after one day and signs the user in fresh", async () => {
+    const h = harness();
+    const oldSession1 = await new Client(h.app).signUp("ann@example.test", "Ann");
+    const oldSession2 = new Client(h.app);
+    expect(
+      (
+        await oldSession2.call("/api/auth/signin", {
+          body: { email: "ann@example.test", password: "correct horse battery" },
+        })
+      ).status,
+    ).toBe(200);
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const expiredToken = h.auth.createResetToken("ann@example.test");
+    h.now.value += dayMs + 1_000;
+    const expiredRes = await new Client(h.app).call("/api/auth/reset", {
+      body: { token: expiredToken, password: "a brand new password" },
+    });
+    expect(expiredRes.status).toBe(400);
+    expect(await expiredRes.json()).toEqual({ error: "This reset link is no longer valid." });
+
+    const validToken = h.auth.createResetToken("ann@example.test");
+    h.now.value += dayMs - 1_000;
+    const fresh = new Client(h.app);
+    const resetRes = await fresh.call("/api/auth/reset", {
+      body: { token: validToken, password: "a brand new password" },
+    });
+    expect(resetRes.status).toBe(200);
+    expect((await fresh.call("/api/auth/me")).status).toBe(200);
+    expect((await oldSession1.call("/api/auth/me")).status).toBe(401);
+    expect((await oldSession2.call("/api/auth/me")).status).toBe(401);
+
+    expect(
+      (
+        await new Client(h.app).call("/api/auth/signin", {
+          body: { email: "ann@example.test", password: "correct horse battery" },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await new Client(h.app).call("/api/auth/signin", {
+          body: { email: "ann@example.test", password: "a brand new password" },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("refuses a stale x-concord-org header on reads and writes with 409 without side effects", async () => {
+    const h = harness();
+    const owner = await new Client(h.app).signUp("ann@alpha.test", "Alpha", "Ann");
+    const cat = await new Client(h.app).signUp("cat@alpha.test", "Cat Own", "Cat");
+    const ownOrgId = cat.orgId;
+    const invite = await owner.json<{ link: string }>("/api/org/invites", {
+      body: { email: "cat@alpha.test", role: "owner" },
+    });
+    const token = invite.link.split("/#/invite/")[1]!;
+    await cat.json("/api/auth/invites/accept", { body: { token } });
+
+    // Cat's active session is now Alpha (owner.orgId); ownOrgId is stale.
+    const stale = { "x-concord-org": ownOrgId };
+    expect((await cat.call("/api/overview", { headers: stale })).status).toBe(409);
+    expect(
+      (
+        await cat.call("/api/assets", {
+          method: "POST",
+          headers: stale,
+          body: { network: "testnet", asset: `FUND:${key()}` },
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await cat.call("/api/assets/FUND/notes", {
+          method: "PUT",
+          headers: stale,
+          body: { scope: "position", key: "k", fingerprint: "fp", status: "resolved", note: "note" },
+        })
+      ).status,
+    ).toBe(409);
+    expect((await cat.call("/api/org", { method: "DELETE", headers: stale, body: { confirm: "Alpha" } })).status).toBe(
+      409,
+    );
+
+    // Matching header and no header both succeed on GET /api/overview, and Alpha still exists.
+    expect((await cat.call("/api/overview", { headers: { "x-concord-org": owner.orgId } })).status).toBe(200);
+    expect((await cat.call("/api/overview")).status).toBe(200);
+    expect((await owner.call("/api/overview")).status).toBe(200);
+  });
+
+  it("uses __Host- prefix on https cookies, deletes with matching attributes on sign-out, and omits Secure/prefix on http", async () => {
+    const parseCookie = (header: string) => {
+      const parts = header.split(";").map((p) => p.trim()).filter(Boolean);
+      const [nameVal, ...rest] = parts;
+      const eq = nameVal!.indexOf("=");
+      const name = nameVal!.slice(0, eq);
+      const value = nameVal!.slice(eq + 1);
+      const attrs = new Map<string, string>();
+      for (const a of rest) {
+        const i = a.indexOf("=");
+        if (i === -1) attrs.set(a.toLowerCase(), "");
+        else attrs.set(a.slice(0, i).toLowerCase(), a.slice(i + 1).toLowerCase());
+      }
+      return { name, value, attrs };
+    };
+
+    const httpsOrigin = "https://concord.example";
+    const httpsH = harness({ publicUrl: httpsOrigin, google: { clientId: "cid", clientSecret: "csec" } });
+    const httpsClient = new Client(httpsH.app, httpsOrigin);
+    await httpsClient.signUp("ann@example.test", "Ann");
+    const signoutRes = await httpsClient.call("/api/auth/signout", { method: "POST" });
+    expect(signoutRes.status).toBe(200);
+    const clearedHttps = parseCookie(signoutRes.headers.get("set-cookie") ?? "");
+    expect(clearedHttps.name).toBe("__Host-concord_session");
+    expect(clearedHttps.value).toBe("");
+    expect(clearedHttps.attrs.get("max-age")).toBe("0");
+    expect(clearedHttps.attrs.get("path")).toBe("/");
+    expect(clearedHttps.attrs.has("secure")).toBe(true);
+
+    const googleHttps = await httpsClient.call("/api/auth/google/start");
+    expect(googleHttps.status).toBe(302);
+    const oauthHttps = parseCookie(googleHttps.headers.get("set-cookie") ?? "");
+    expect(oauthHttps.name).toBe("__Host-concord_oauth");
+    expect(oauthHttps.attrs.has("httponly")).toBe(true);
+    expect(oauthHttps.attrs.has("secure")).toBe(true);
+    expect(oauthHttps.attrs.get("samesite")).toBe("lax");
+    expect(oauthHttps.attrs.get("max-age")).toBe("600");
+
+    const httpOrigin = "http://127.0.0.1:4400";
+    const httpH = harness({ publicUrl: httpOrigin, google: { clientId: "cid", clientSecret: "csec" } });
+    const httpClient = new Client(httpH.app, httpOrigin);
+    await httpClient.signUp("bob@example.test", "Bob");
+    const httpSignout = await httpClient.call("/api/auth/signout", { method: "POST" });
+    const clearedHttp = parseCookie(httpSignout.headers.get("set-cookie") ?? "");
+    expect(clearedHttp.name).toBe("concord_session");
+    expect(clearedHttp.attrs.get("max-age")).toBe("0");
+    expect(clearedHttp.attrs.get("path")).toBe("/");
+    expect(clearedHttp.attrs.has("secure")).toBe(false);
+
+    const googleHttp = await httpClient.call("/api/auth/google/start");
+    const oauthHttp = parseCookie(googleHttp.headers.get("set-cookie") ?? "");
+    expect(oauthHttp.name).toBe("concord_oauth");
+    expect(oauthHttp.attrs.has("httponly")).toBe(true);
+    expect(oauthHttp.attrs.has("secure")).toBe(false);
+    expect(oauthHttp.attrs.get("samesite")).toBe("lax");
+    expect(oauthHttp.attrs.get("max-age")).toBe("600");
   });
 });
 
@@ -674,7 +978,9 @@ describe("teams", () => {
   async function team() {
     const h = harness();
     const owner = await new Client(h.app).signUp("ann@alpha.test", "Alpha", "Ann");
-    const invite = await owner.json<{ id: string; link: string }>("/api/org/invites", { body: { email: "cat@alpha.test" } });
+    const invite = await owner.json<{ id: string; link: string }>("/api/org/invites", {
+      body: { email: "cat@alpha.test" },
+    });
     const token = invite.link.split("/#/invite/")[1]!;
     return { h, owner, token, invite };
   }
@@ -685,11 +991,20 @@ describe("teams", () => {
     expect(looked).toEqual({ org: "Alpha", email: "cat@alpha.test", role: "member", hasAccount: false });
 
     const cat = new Client(h.app);
-    const joined = await cat.json<{ org: { id: string }; role: string; user: { email: string } }>("/api/auth/invites/accept", {
-      body: { token, name: "Cat", password: "correct horse battery" },
-    });
+    const joined = await cat.json<{ org: { id: string }; role: string; user: { email: string } }>(
+      "/api/auth/invites/accept",
+      {
+        body: { token, name: "Cat", password: "correct horse battery" },
+      },
+    );
     expect(joined).toMatchObject({ org: { id: owner.orgId }, role: "member", user: { email: "cat@alpha.test" } });
-    expect((await new Client(h.app).call("/api/auth/invites/accept", { body: { token, name: "X", password: "correct horse battery" } })).status).toBe(400);
+    expect(
+      (
+        await new Client(h.app).call("/api/auth/invites/accept", {
+          body: { token, name: "X", password: "correct horse battery" },
+        })
+      ).status,
+    ).toBe(400);
 
     // A member works in the workspace but cannot run it.
     expect((await cat.call("/api/overview")).status).toBe(200);
@@ -705,10 +1020,14 @@ describe("teams", () => {
     await owner.json("/api/auth/signin", { body: { email: "ann@alpha.test", password: "correct horse battery" } });
     expect((await new Client(h.app).call("/api/auth/invites/lookup", { body: { token } })).status).toBe(400);
 
-    const fresh = await owner.json<{ id: string; link: string }>("/api/org/invites", { body: { email: "cat@alpha.test" } });
+    const fresh = await owner.json<{ id: string; link: string }>("/api/org/invites", {
+      body: { email: "cat@alpha.test" },
+    });
     expect(fresh.id).not.toBe(invite.id);
     await owner.json(`/api/org/invites/${fresh.id}`, { method: "DELETE" });
-    const gone = await new Client(h.app).call("/api/auth/invites/lookup", { body: { token: fresh.link.split("/#/invite/")[1] } });
+    const gone = await new Client(h.app).call("/api/auth/invites/lookup", {
+      body: { token: fresh.link.split("/#/invite/")[1] },
+    });
     expect(gone.status).toBe(400);
   });
 
@@ -717,13 +1036,20 @@ describe("teams", () => {
     const cat = await new Client(h.app).signUp("cat@alpha.test", "Cat's own", "Cat");
 
     const stranger = new Client(h.app);
-    const hijack = await stranger.call("/api/auth/invites/accept", { body: { token, name: "Mallory", password: "mallory's password" } });
+    const hijack = await stranger.call("/api/auth/invites/accept", {
+      body: { token, name: "Mallory", password: "mallory's password" },
+    });
     expect(hijack.status).toBe(401);
-    expect((await stranger.call("/api/auth/signin", { body: { email: "cat@alpha.test", password: "mallory's password" } })).status).toBe(401);
+    expect(
+      (await stranger.call("/api/auth/signin", { body: { email: "cat@alpha.test", password: "mallory's password" } }))
+        .status,
+    ).toBe(401);
     // Signed in as someone else is not enough either.
     expect((await owner.call("/api/auth/invites/accept", { body: { token } })).status).toBe(401);
 
-    const joined = await cat.json<{ org: { id: string }; orgs: unknown[] }>("/api/auth/invites/accept", { body: { token } });
+    const joined = await cat.json<{ org: { id: string }; orgs: unknown[] }>("/api/auth/invites/accept", {
+      body: { token },
+    });
     expect(joined.org.id).toBe(owner.orgId);
     expect(joined.orgs).toHaveLength(2);
 
@@ -738,11 +1064,16 @@ describe("teams", () => {
   it("cuts off a removed member at once and keeps a workspace owned", async () => {
     const { h, owner, token } = await team();
     const cat = new Client(h.app);
-    const me = await cat.json<{ user: { id: string } }>("/api/auth/invites/accept", { body: { token, name: "Cat", password: "correct horse battery" } });
+    const me = await cat.json<{ user: { id: string } }>("/api/auth/invites/accept", {
+      body: { token, name: "Cat", password: "correct horse battery" },
+    });
     expect((await owner.call(`/api/org/members/${owner.userId}`, { method: "DELETE" })).status).toBe(400);
     await owner.json(`/api/org/members/${me.user.id}`, { method: "DELETE" });
     expect((await cat.call("/api/overview")).status).toBe(401);
-    expect((await cat.call("/api/auth/signin", { body: { email: "cat@alpha.test", password: "correct horse battery" } })).status).toBe(401);
+    expect(
+      (await cat.call("/api/auth/signin", { body: { email: "cat@alpha.test", password: "correct horse battery" } }))
+        .status,
+    ).toBe(401);
   });
 
   it("lets the operator create a single-use 7-day invitation link via createInviteAs and CLI invite", async () => {
@@ -763,9 +1094,13 @@ describe("teams", () => {
       body: { token: memberInv.token, name: "Member", password: "correct horse battery" },
     });
     expect(joinedMember).toMatchObject({ org: { id: owner.orgId }, role: "member" });
-    expect((await new Client(h.app).call("/api/auth/invites/accept", {
-      body: { token: memberInv.token, name: "Again", password: "correct horse battery" },
-    })).status).toBe(400);
+    expect(
+      (
+        await new Client(h.app).call("/api/auth/invites/accept", {
+          body: { token: memberInv.token, name: "Again", password: "correct horse battery" },
+        })
+      ).status,
+    ).toBe(400);
 
     // Expiry after 7 days.
     const expiring = h.auth.createInviteAs(owner.orgId, "expiring@alpha.test");
@@ -848,17 +1183,19 @@ describe("Google sign-in", () => {
     return { h: harness({ google, fetch }), box };
   }
 
-  const good = (email: string, extra: Record<string, unknown> = {}) => (nonce: string) => ({
-    iss: "https://accounts.google.com",
-    aud: google.clientId,
-    exp: Math.floor(Date.now() / 1000) + 600,
-    nonce,
-    sub: `sub-${email}`,
-    email,
-    email_verified: true,
-    name: "Gail Example",
-    ...extra,
-  });
+  const good =
+    (email: string, extra: Record<string, unknown> = {}) =>
+    (nonce: string) => ({
+      iss: "https://accounts.google.com",
+      aud: google.clientId,
+      exp: Math.floor(Date.now() / 1000) + 600,
+      nonce,
+      sub: `sub-${email}`,
+      email,
+      email_verified: true,
+      name: "Gail Example",
+      ...extra,
+    });
 
   it("is not offered unless configured", async () => {
     const h = harness();
@@ -875,8 +1212,16 @@ describe("Google sign-in", () => {
     const done = await client.call(`/api/auth/google/callback?code=abc&state=${state}`);
     expect(done.headers.get("location")).toBe(`${ORIGIN}/#/`);
     expect(box.sent!.get("code_verifier")).toBeTruthy();
-    const me = await client.json<{ user: { email: string; hasGoogle: boolean; hasPassword: boolean }; org: { name: string }; role: string }>("/api/auth/me");
-    expect(me).toMatchObject({ user: { email: "gail@example.test", hasGoogle: true, hasPassword: false }, org: { name: "Gail's workspace" }, role: "owner" });
+    const me = await client.json<{
+      user: { email: string; hasGoogle: boolean; hasPassword: boolean };
+      org: { name: string };
+      role: string;
+    }>("/api/auth/me");
+    expect(me).toMatchObject({
+      user: { email: "gail@example.test", hasGoogle: true, hasPassword: false },
+      org: { name: "Gail's workspace" },
+      role: "owner",
+    });
 
     const again = new Client(h.app);
     const second = await begin(h, again);
@@ -931,27 +1276,37 @@ describe("Google sign-in", () => {
     const c1 = new Client(forged.h.app);
     const s1 = await begin(forged.h, c1);
     forged.box.nonce = s1.nonce;
-    expect((await c1.call("/api/auth/google/callback?code=abc&state=wrong")).headers.get("location")).toContain("error=google_failed");
+    expect((await c1.call("/api/auth/google/callback?code=abc&state=wrong")).headers.get("location")).toContain(
+      "error=google_failed",
+    );
     // The pending sign-in is spent by the failed attempt.
-    expect((await c1.call(`/api/auth/google/callback?code=abc&state=${s1.state}`)).headers.get("location")).toContain("error=google_failed");
+    expect((await c1.call(`/api/auth/google/callback?code=abc&state=${s1.state}`)).headers.get("location")).toContain(
+      "error=google_failed",
+    );
 
     const replayed = withGoogle(good("gail@example.test"));
     const c2 = new Client(replayed.h.app);
     const s2 = await begin(replayed.h, c2);
     replayed.box.nonce = "a nonce from another sign-in";
-    expect((await c2.call(`/api/auth/google/callback?code=abc&state=${s2.state}`)).headers.get("location")).toContain("error=google_failed");
+    expect((await c2.call(`/api/auth/google/callback?code=abc&state=${s2.state}`)).headers.get("location")).toContain(
+      "error=google_failed",
+    );
 
     const wrongAudience = withGoogle(good("gail@example.test", { aud: "someone-else" }));
     const c3 = new Client(wrongAudience.h.app);
     const s3 = await begin(wrongAudience.h, c3);
     wrongAudience.box.nonce = s3.nonce;
-    expect((await c3.call(`/api/auth/google/callback?code=abc&state=${s3.state}`)).headers.get("location")).toContain("error=google_failed");
+    expect((await c3.call(`/api/auth/google/callback?code=abc&state=${s3.state}`)).headers.get("location")).toContain(
+      "error=google_failed",
+    );
 
     const unverified = withGoogle(good("gail@example.test", { email_verified: false }));
     const c4 = new Client(unverified.h.app);
     const s4 = await begin(unverified.h, c4);
     unverified.box.nonce = s4.nonce;
-    expect((await c4.call(`/api/auth/google/callback?code=abc&state=${s4.state}`)).headers.get("location")).toContain("error=google_unverified");
+    expect((await c4.call(`/api/auth/google/callback?code=abc&state=${s4.state}`)).headers.get("location")).toContain(
+      "error=google_unverified",
+    );
   });
 });
 
@@ -987,7 +1342,9 @@ describe("networks", () => {
     await expect(
       concord.createAction(onMain.id, { type: "dividend", recordTime: at(5), ratePerUnit: "1", payAsset: onTest.id }),
     ).rejects.toThrow(/same network/);
-    await expect(concord.watchAsset({ network: "devnet" as "testnet", asset: `FUND:${issuer}` })).rejects.toThrow(/mainnet or testnet/);
+    await expect(concord.watchAsset({ network: "devnet" as "testnet", asset: `FUND:${issuer}` })).rejects.toThrow(
+      /mainnet or testnet/,
+    );
   });
 
   it("rejects a CONCORD_PUBLIC_URL with a path instead of silently dropping it", () => {
@@ -1062,11 +1419,15 @@ describe("networks", () => {
     expect(config.defaultNetwork).toBe("mainnet");
     expect(config.networks.mainnet.rpc.length).toBeGreaterThan(1);
     expect(config.networks.testnet.rpc[0]!.url).toBe("https://soroban-testnet.stellar.org");
-    expect(loadConfig({ CONCORD_MAINNET_RPC_URLS: "https://rpc.example/key/abc/ , https://b.example" }).networks.mainnet.rpc.map((e) => e.url)).toEqual([
-      "https://rpc.example/key/abc",
-      "https://b.example",
-    ]);
-    expect(loadConfig({ PORT: "10000", CONCORD_HOST: "0.0.0.0" })).toMatchObject({ port: 10000, publicUrl: "http://127.0.0.1:10000" });
+    expect(
+      loadConfig({
+        CONCORD_MAINNET_RPC_URLS: "https://rpc.example/key/abc/ , https://b.example",
+      }).networks.mainnet.rpc.map((e) => e.url),
+    ).toEqual(["https://rpc.example/key/abc", "https://b.example"]);
+    expect(loadConfig({ PORT: "10000", CONCORD_HOST: "0.0.0.0" })).toMatchObject({
+      port: 10000,
+      publicUrl: "http://127.0.0.1:10000",
+    });
     expect(() => loadConfig({ CONCORD_API_TOKEN: "x" })).toThrow(/no longer read/);
     expect(() => loadConfig({ CONCORD_DB: "x.db" })).toThrow(/CONCORD_DATA_DIR/);
     expect(() => loadConfig({ CONCORD_GOOGLE_CLIENT_ID: "only-one" })).toThrow(/both/);
@@ -1118,7 +1479,9 @@ describe("networks", () => {
     for (const junk of ["maybe", "2", "none", "enabled"]) {
       expect(() => loadConfig({ CONCORD_EPHEMERAL: junk }), junk).toThrow(/CONCORD_EPHEMERAL must be a boolean flag/);
     }
-    expect(loadConfig({ CONCORD_RPC_HEADERS: '{"mainnet.sorobanrpc.com": {"Authorization": "Bearer token"}}' })).toBeDefined();
+    expect(
+      loadConfig({ CONCORD_RPC_HEADERS: '{"mainnet.sorobanrpc.com": {"Authorization": "Bearer token"}}' }),
+    ).toBeDefined();
     for (const invalid of [
       "null",
       "[]",
@@ -1157,7 +1520,8 @@ describe("networks", () => {
       // CON-0314: credentials in URL are rejected; configure Authorization via CONCORD_RPC_HEADERS
       description: "credentials in URL throw",
       input: "https://user:pw@a.example",
-      error: "CONCORD_MAINNET_RPC_URLS must not contain URL credentials; configure Authorization via CONCORD_RPC_HEADERS",
+      error:
+        "CONCORD_MAINNET_RPC_URLS must not contain URL credentials; configure Authorization via CONCORD_RPC_HEADERS",
     },
     {
       description: "blank input falls back to defaults",
@@ -1177,13 +1541,33 @@ describe("networks", () => {
     ["PORT -1", { PORT: "-1" }, { error: "PORT must be a whole number from 1 to 65535" }],
     ["PORT 1.5", { PORT: "1.5" }, { error: "PORT must be a whole number from 1 to 65535" }],
     ["PORT abc", { PORT: "abc" }, { error: "PORT must be a whole number from 1 to 65535" }],
-    ["PORT 70000 expecting PORT message after CON-0315", { PORT: "70000" }, { error: "PORT must be a whole number from 1 to 65535" }],
+    [
+      "PORT 70000 expecting PORT message after CON-0315",
+      { PORT: "70000" },
+      { error: "PORT must be a whole number from 1 to 65535" },
+    ],
     ["sync interval 0 accepted", { CONCORD_SYNC_INTERVAL: "0" }, { value: { syncIntervalSec: 0 } }],
-    ["sync interval -1 rejected by name", { CONCORD_SYNC_INTERVAL: "-1" }, { error: "CONCORD_SYNC_INTERVAL must be a whole number of at least 0" }],
-    ["sync interval 0.5 rejected by name", { CONCORD_SYNC_INTERVAL: "0.5" }, { error: "CONCORD_SYNC_INTERVAL must be a whole number of at least 0" }],
+    [
+      "sync interval -1 rejected by name",
+      { CONCORD_SYNC_INTERVAL: "-1" },
+      { error: "CONCORD_SYNC_INTERVAL must be a whole number of at least 0" },
+    ],
+    [
+      "sync interval 0.5 rejected by name",
+      { CONCORD_SYNC_INTERVAL: "0.5" },
+      { error: "CONCORD_SYNC_INTERVAL must be a whole number of at least 0" },
+    ],
     ["CONCORD_PORT beats PORT", { CONCORD_PORT: "5500", PORT: "6600" }, { value: { port: 5500 } }],
-    ["bad CONCORD_PORT names itself", { CONCORD_PORT: "bad", PORT: "6600" }, { error: "CONCORD_PORT must be a whole number from 1 to 65535" }],
-    ["empty strings count as unset", { PORT: "", CONCORD_PORT: "", CONCORD_SYNC_INTERVAL: "", CONCORD_TRUST_PROXY: "", CONCORD_EPHEMERAL: "" }, { value: { port: 4400, syncIntervalSec: 30, trustProxyHops: 0, ephemeral: false } }],
+    [
+      "bad CONCORD_PORT names itself",
+      { CONCORD_PORT: "bad", PORT: "6600" },
+      { error: "CONCORD_PORT must be a whole number from 1 to 65535" },
+    ],
+    [
+      "empty strings count as unset",
+      { PORT: "", CONCORD_PORT: "", CONCORD_SYNC_INTERVAL: "", CONCORD_TRUST_PROXY: "", CONCORD_EPHEMERAL: "" },
+      { value: { port: 4400, syncIntervalSec: 30, trustProxyHops: 0, ephemeral: false } },
+    ],
     ["ephemeral 1 is true", { CONCORD_EPHEMERAL: "1" }, { value: { ephemeral: true } }],
     ["ephemeral true is true", { CONCORD_EPHEMERAL: "true" }, { value: { ephemeral: true } }],
     ["ephemeral yes is true after CON-0317", { CONCORD_EPHEMERAL: "yes" }, { value: { ephemeral: true } }],
@@ -1216,16 +1600,8 @@ describe("networks", () => {
       JSON.stringify({ "b.example:8443": { "x-api-key": "exact" }, "b.example": { "x-api-key": "fallback" } }),
       { headers: [undefined, { "x-api-key": "exact" }] },
     ],
-    [
-      "null after CON-0318",
-      "null",
-      { error: 'CONCORD_RPC_HEADERS must be JSON: {"host": {"header": "value"}}' },
-    ],
-    [
-      "[] after CON-0318",
-      "[]",
-      { error: 'CONCORD_RPC_HEADERS must be JSON: {"host": {"header": "value"}}' },
-    ],
+    ["null after CON-0318", "null", { error: 'CONCORD_RPC_HEADERS must be JSON: {"host": {"header": "value"}}' }],
+    ["[] after CON-0318", "[]", { error: 'CONCORD_RPC_HEADERS must be JSON: {"host": {"header": "value"}}' }],
     [
       '{"a.example":"b"} after CON-0318',
       '{"a.example":"b"}',
@@ -1258,13 +1634,24 @@ describe("networks", () => {
 });
 
 describe("chain endpoints", () => {
-  const network = (urls: string[], headers?: Record<string, string>, horizon: string[] = ["https://horizon.example"]) => ({
+  const network = (
+    urls: string[],
+    headers?: Record<string, string>,
+    horizon: string[] = ["https://horizon.example"],
+  ) => ({
     name: "mainnet" as const,
     passphrase: MAINNET_PASSPHRASE,
     rpc: urls.map((url) => ({ url, ...(headers ? { headers } : {}) })),
     horizon: horizon.map((url) => ({ url })),
   });
-  const health = () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { latestLedger: 50, oldestLedger: 10, oldestLedgerCloseTime: "1790000000" } }));
+  const health = () =>
+    new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { latestLedger: 50, oldestLedger: 10, oldestLedgerCloseTime: "1790000000" },
+      }),
+    );
 
   function scripted(answers: Record<string, Array<() => Response | Promise<Response>>>) {
     const calls: Array<{ url: string; headers: Record<string, string>; body?: string }> = [];
@@ -1297,9 +1684,10 @@ describe("chain endpoints", () => {
     const issuer = "G?X&Y";
     const h = "https://horizon.example";
     const emptyAssets = () => new Response(JSON.stringify({ _embedded: { records: [] } }));
-    const emptyAccounts = () => new Response(JSON.stringify({ _embedded: { records: [] } }), {
-      headers: { "latest-ledger": "42" },
-    });
+    const emptyAccounts = () =>
+      new Response(JSON.stringify({ _embedded: { records: [] } }), {
+        headers: { "latest-ledger": "42" },
+      });
     const { calls, deps } = scripted({
       [`${h}/assets?asset_code=A%26B%3F&limit=200`]: [emptyAssets],
       [`${h}/assets?asset_code=A%26B%3F&asset_issuer=G%3FX%26Y&limit=200`]: [emptyAssets],
@@ -1373,7 +1761,11 @@ describe("chain endpoints", () => {
       [b]: [health, health],
     });
     const source = new StellarSource(network([a, b], { "x-api-key": "k" }), deps);
-    expect(await source.latestLedger()).toEqual({ latest: 50, oldest: 10, oldestClosedAt: new Date(1790000000 * 1000).toISOString() });
+    expect(await source.latestLedger()).toEqual({
+      latest: 50,
+      oldest: 10,
+      oldestClosedAt: new Date(1790000000 * 1000).toISOString(),
+    });
     expect(calls.map((c) => c.url)).toEqual([a, b]);
     expect(calls[0]!.headers["x-api-key"]).toBe("k");
     // After the shared getHealth cache expires, the next call skips the resting endpoint.
@@ -1409,7 +1801,16 @@ describe("chain endpoints", () => {
   it("does not retry a request the RPC rejected", async () => {
     const a = "https://a.example";
     const { calls, deps } = scripted({
-      [a]: [() => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "startLedger must be within the ledger range" } }))],
+      [a]: [
+        () =>
+          new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              error: { code: -32602, message: "startLedger must be within the ledger range" },
+            }),
+          ),
+      ],
     });
     const source = new StellarSource(network([a, "https://b.example"]), deps);
     await expect(source.getEvents("C", { startLedger: 1 }, 10)).rejects.toThrow(/ledger range/);
@@ -1437,7 +1838,10 @@ describe("chain endpoints", () => {
     const c = "https://c.example";
     const d = "https://d.example";
     const script2 = scripted({
-      [c]: [() => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "node is behind" } }))],
+      [c]: [
+        () =>
+          new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "node is behind" } })),
+      ],
       [d]: [health],
     });
     const source2 = new StellarSource(network([c, d]), script2.deps);
@@ -1456,10 +1860,14 @@ describe("chain endpoints", () => {
       ],
     });
     const source = new StellarSource(network([a]), nullDeps);
-    await expect(source.getEvents("C", { startLedger: 1 }, 10)).rejects.toThrow("Stellar RPC getEvents returned no result");
+    await expect(source.getEvents("C", { startLedger: 1 }, 10)).rejects.toThrow(
+      "Stellar RPC getEvents returned no result",
+    );
     await expect(source.latestLedger()).rejects.toThrow("Stellar RPC getHealth returned no result");
     const contractId = StrKey.encodeContract(Buffer.alloc(32, 1));
-    await expect(source.describe({ id: contractId })).rejects.toThrow("Stellar RPC getLedgerEntries returned no result");
+    await expect(source.describe({ id: contractId })).rejects.toThrow(
+      "Stellar RPC getLedgerEntries returned no result",
+    );
   });
 
   it.each([
@@ -1526,7 +1934,12 @@ describe("chain endpoints", () => {
   it("reads opening balances page by page from one Horizon, and refuses one that goes backwards", async () => {
     const issuer = key();
     const [h1, h2] = [key(), key()];
-    const line = (balance: string, authorized = true) => ({ asset_code: "FUND", asset_issuer: issuer, balance, is_authorized: authorized });
+    const line = (balance: string, authorized = true) => ({
+      asset_code: "FUND",
+      asset_issuer: issuer,
+      balance,
+      is_authorized: authorized,
+    });
     const record = (id: string, balance: string) => ({ account_id: id, balances: [line(balance)] });
     const many = Array.from({ length: 199 }, () => record(key(), "1.0000000"));
     const first = `https://horizon.example/accounts?asset=FUND%3A${issuer}&limit=200&order=asc`;
@@ -1536,7 +1949,9 @@ describe("chain endpoints", () => {
         headers: { "latest-ledger": String(ledger) },
       });
     const ok = scripted({
-      [first]: [page([record(h1, "70.0000000"), ...many], 150, "https://other-host.example/accounts?cursor=abc&limit=200")],
+      [first]: [
+        page([record(h1, "70.0000000"), ...many], 150, "https://other-host.example/accounts?cursor=abc&limit=200"),
+      ],
       [second]: [page([record(h2, "30.5000000")], 152)],
     });
     const source = new StellarSource(network(["https://rpc.example"]), ok.deps);
@@ -1552,7 +1967,9 @@ describe("chain endpoints", () => {
       [first]: [page([record(h1, "70.0000000"), ...many], 150, second)],
       [second]: [page([record(h2, "30.5000000")], 149)],
     });
-    await expect(new StellarSource(network(["https://rpc.example"]), lagging.deps).baseline("FUND", issuer, 7)).rejects.toThrow(/back in time/);
+    await expect(
+      new StellarSource(network(["https://rpc.example"]), lagging.deps).baseline("FUND", issuer, 7),
+    ).rejects.toThrow(/back in time/);
   });
 
   it("baseline() starts over on the next Horizon when the first fails mid-read, keeping none of its pages", async () => {
@@ -1624,9 +2041,7 @@ describe("chain endpoints", () => {
     {
       scenario: "429 on page 2",
       page1Pages: 1,
-      page2Responses: [
-        () => new Response("slow down", { status: 429 }),
-      ],
+      page2Responses: [() => new Response("slow down", { status: 429 })],
       expectedPage1Calls: 1,
       expectedPage2Calls: 1,
       expectedSleepRanges: [],
@@ -1727,16 +2142,25 @@ describe("chain endpoints", () => {
     // 1. Empty first page returns an empty map at the page's ledger.
     const empty = scripted({
       [`https://horizon.example${firstPath}`]: [
-        () => new Response(JSON.stringify({ _links: {}, _embedded: { records: [] } }), { headers: { "latest-ledger": "77" } }),
+        () =>
+          new Response(JSON.stringify({ _links: {}, _embedded: { records: [] } }), {
+            headers: { "latest-ledger": "77" },
+          }),
       ],
     });
-    const emptyBaseline = await new StellarSource(network(["https://rpc.example"]), empty.deps).baseline("FUND", issuer, 7);
+    const emptyBaseline = await new StellarSource(network(["https://rpc.example"]), empty.deps).baseline(
+      "FUND",
+      issuer,
+      7,
+    );
     expect(emptyBaseline.ledger).toBe(77);
     expect(emptyBaseline.openings.size).toBe(0);
     expect(empty.calls.map((c) => c.url)).toEqual([`https://horizon.example${firstPath}`]);
 
     // 2. Missing, '0', or 'abc' Latest-Ledger header fails over to the next Horizon endpoint.
-    for (const badHeaders of [{}, { "latest-ledger": "0" }, { "latest-ledger": "abc" }] as Array<Record<string, string>>) {
+    for (const badHeaders of [{}, { "latest-ledger": "0" }, { "latest-ledger": "abc" }] as Array<
+      Record<string, string>
+    >) {
       const failoverHolder = key();
       const failover = scripted({
         [`${h1}${firstPath}`]: [
@@ -1767,7 +2191,11 @@ describe("chain endpoints", () => {
           }),
       ],
     });
-    const fullBaseline = await new StellarSource(network(["https://rpc.example"]), singleFull.deps).baseline("FUND", issuer, 7);
+    const fullBaseline = await new StellarSource(network(["https://rpc.example"]), singleFull.deps).baseline(
+      "FUND",
+      issuer,
+      7,
+    );
     expect(fullBaseline.ledger).toBe(99);
     expect(fullBaseline.openings.size).toBe(200);
     expect(singleFull.calls.map((c) => c.url)).toEqual([`https://horizon.example${firstPath}`]);
@@ -1950,11 +2378,7 @@ describe("chain endpoints", () => {
           new Response(
             JSON.stringify({
               _embedded: {
-                records: [
-                  record(i1, 50, "CVERBATIM"),
-                  record(i2, 50),
-                  record(i3, 100),
-                ],
+                records: [record(i1, 50, "CVERBATIM"), record(i2, 50), record(i3, 100)],
               },
             }),
           ),
@@ -1999,9 +2423,10 @@ describe("chain endpoints", () => {
 
     // Test baseline(): h1 returns malformed accounts page, h2 succeeds
     const issuer = key();
-    const okAccounts = () => new Response(JSON.stringify({ _links: {}, _embedded: { records: [] } }), {
-      headers: { "latest-ledger": "100" },
-    });
+    const okAccounts = () =>
+      new Response(JSON.stringify({ _links: {}, _embedded: { records: [] } }), {
+        headers: { "latest-ledger": "100" },
+      });
     const s2 = scripted({
       [`${h1}/accounts?asset=FOO%3A${issuer}&limit=200&order=asc`]: [badBody],
       [`${h2}/accounts?asset=FOO%3A${issuer}&limit=200&order=asc`]: [okAccounts],
@@ -2290,16 +2715,8 @@ describe("chain endpoints", () => {
       { latestLedger: "10", oldestLedger: 1 },
       { error: "Stellar RPC getHealth did not report its ledger range" },
     ],
-    [
-      "missing oldestLedger",
-      { latestLedger: 10 },
-      { error: "Stellar RPC getHealth did not report its ledger range" },
-    ],
-    [
-      "null result",
-      null,
-      { error: "Stellar RPC getHealth returned no result" },
-    ],
+    ["missing oldestLedger", { latestLedger: 10 }, { error: "Stellar RPC getHealth did not report its ledger range" }],
+    ["null result", null, { error: "Stellar RPC getHealth returned no result" }],
     [
       "oldestLedgerCloseTime 'abc'",
       { latestLedger: 10, oldestLedger: 1, oldestLedgerCloseTime: "abc" },
@@ -2330,7 +2747,11 @@ describe("chain endpoints", () => {
     const a = "https://a.example";
     const { calls, sleeps, deps } = scripted({
       [a]: [
-        () => new Response("<html><head><title>Sign in</title></head><body>Captive portal</body></html>", { status: 200, headers: { "content-type": "text/html" } }),
+        () =>
+          new Response("<html><head><title>Sign in</title></head><body>Captive portal</body></html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
         health,
       ],
     });
@@ -2365,10 +2786,7 @@ describe("chain endpoints", () => {
   it("retries an empty response body once and reports ChainError with unreadable response on second failure", async () => {
     const a = "https://a.example";
     const { calls, sleeps, deps } = scripted({
-      [a]: [
-        () => new Response("", { status: 200 }),
-        () => new Response("", { status: 200 }),
-      ],
+      [a]: [() => new Response("", { status: 200 }), () => new Response("", { status: 200 })],
     });
     const source = new StellarSource(network([a]), deps);
     const err = await source.latestLedger().catch((e: Error) => e);
@@ -2381,45 +2799,46 @@ describe("chain endpoints", () => {
     expect(sleeps[0]).toBeLessThanOrEqual(500);
   });
 
-  it.each([
-    ["1.00000001"],
-    [""],
-    ["NaN"],
-  ])("surfaces malformed or over-precise Horizon balance %s as a typed ChainError naming the account", async (badBalance) => {
-    const issuer = key();
-    const accountId = key();
-    const h1 = "https://h1.example";
-    const h2 = "https://h2.example";
-    const record = {
-      account_id: accountId,
-      balances: [{ asset_code: "FUND", asset_issuer: issuer, balance: badBalance }],
-    };
-    const { calls, deps } = scripted({
-      [`${h1}/accounts?asset=FUND%3A${issuer}&limit=200&order=asc`]: [
-        () => new Response(JSON.stringify({ _embedded: { records: [record] } }), {
-          headers: { "latest-ledger": "100" },
-        }),
-      ],
-      [`${h2}/accounts?asset=FUND%3A${issuer}&limit=200&order=asc`]: [
-        () => new Response(JSON.stringify({ _embedded: { records: [] } }), {
-          headers: { "latest-ledger": "100" },
-        }),
-      ],
-    });
-    const net = {
-      name: "mainnet" as const,
-      passphrase: MAINNET_PASSPHRASE,
-      rpc: [{ url: "https://rpc.example" }],
-      horizon: [{ url: h1 }, { url: h2 }],
-    };
-    const source = new StellarSource(net, deps);
-    const err = await source.baseline("FUND", issuer, 7).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ChainError);
-    expect((err as ChainError).kind).toBe("rejected");
-    expect((err as Error).message).toContain(accountId.slice(0, 8));
-    expect((err as Error).message).toContain(`"${badBalance}"`);
-    expect(calls).toHaveLength(1);
-  });
+  it.each([["1.00000001"], [""], ["NaN"]])(
+    "surfaces malformed or over-precise Horizon balance %s as a typed ChainError naming the account",
+    async (badBalance) => {
+      const issuer = key();
+      const accountId = key();
+      const h1 = "https://h1.example";
+      const h2 = "https://h2.example";
+      const record = {
+        account_id: accountId,
+        balances: [{ asset_code: "FUND", asset_issuer: issuer, balance: badBalance }],
+      };
+      const { calls, deps } = scripted({
+        [`${h1}/accounts?asset=FUND%3A${issuer}&limit=200&order=asc`]: [
+          () =>
+            new Response(JSON.stringify({ _embedded: { records: [record] } }), {
+              headers: { "latest-ledger": "100" },
+            }),
+        ],
+        [`${h2}/accounts?asset=FUND%3A${issuer}&limit=200&order=asc`]: [
+          () =>
+            new Response(JSON.stringify({ _embedded: { records: [] } }), {
+              headers: { "latest-ledger": "100" },
+            }),
+        ],
+      });
+      const net = {
+        name: "mainnet" as const,
+        passphrase: MAINNET_PASSPHRASE,
+        rpc: [{ url: "https://rpc.example" }],
+        horizon: [{ url: h1 }, { url: h2 }],
+      };
+      const source = new StellarSource(net, deps);
+      const err = await source.baseline("FUND", issuer, 7).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ChainError);
+      expect((err as ChainError).kind).toBe("rejected");
+      expect((err as Error).message).toContain(accountId.slice(0, 8));
+      expect((err as Error).message).toContain(`"${badBalance}"`);
+      expect(calls).toHaveLength(1);
+    },
+  );
 
   it("describes a classic asset only when Horizon lists it", async () => {
     const issuer = key();
@@ -2443,7 +2862,10 @@ describe("what ships", () => {
     const source = readFileSync(new URL("../src/demo/testnet.ts", import.meta.url), "utf8");
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]!);
     for (const banned of ["db", "concord", "tenants", "main", "auth", "schema"]) {
-      expect(imports.some((i) => i.endsWith(`/${banned}.js`)), banned).toBe(false);
+      expect(
+        imports.some((i) => i.endsWith(`/${banned}.js`)),
+        banned,
+      ).toBe(false);
     }
     expect(source).not.toMatch(/watchAsset|importRegister|DatabaseSync/);
   });
@@ -2475,7 +2897,13 @@ describe("what ships", () => {
     expect(control.get<{ user_version: number }>("PRAGMA user_version")!.user_version).toBe(CONTROL_MIGRATIONS.length);
     const org = new Db(":memory:", ORG_MIGRATIONS);
     expect(org.get<{ foreign_keys: number }>("PRAGMA foreign_keys")!.foreign_keys).toBe(1);
-    expect(() => new Db(":memory:", [...ORG_MIGRATIONS, "CREATE TABLE broken (x REFERENCES nowhere (y)); INSERT INTO broken VALUES (1);"])).toThrow();
+    expect(
+      () =>
+        new Db(":memory:", [
+          ...ORG_MIGRATIONS,
+          "CREATE TABLE broken (x REFERENCES nowhere (y)); INSERT INTO broken VALUES (1);",
+        ]),
+    ).toThrow();
   });
 
   it("closes failed initialization handles across repeated schema version mismatches", () => {
@@ -2485,7 +2913,7 @@ describe("what ships", () => {
       const seed = new Db(file, []);
       seed.raw.exec("PRAGMA user_version = 777");
       seed.close();
-      const fds = () => existsSync("/proc/self/fd") ? readdirSync("/proc/self/fd").length : undefined;
+      const fds = () => (existsSync("/proc/self/fd") ? readdirSync("/proc/self/fd").length : undefined);
       const before = fds();
       for (let i = 0; i < 100; i++) {
         expect(() => new Db(file, [])).toThrow(/at schema 777/);
@@ -2632,8 +3060,21 @@ describe("what ships", () => {
     });
     const control = new Db(join(dataDir, "control.db"), CONTROL_MIGRATIONS);
     const auth = new Auth(control, { signup: "open" });
-    const tenants = new Tenants(fileStore(dataDir), {}, () => false, () => []);
-    const runtime = { control, auth, tenants, close: () => { tenants.close(); control.close(); } };
+    const tenants = new Tenants(
+      fileStore(dataDir),
+      {},
+      () => false,
+      () => [],
+    );
+    const runtime = {
+      control,
+      auth,
+      tenants,
+      close: () => {
+        tenants.close();
+        control.close();
+      },
+    };
     const app = createServerApp(runtime, cfg);
 
     try {
@@ -2674,8 +3115,21 @@ describe("what ships", () => {
     });
     const control = new Db(join(dataDir, "control.db"), CONTROL_MIGRATIONS);
     const auth = new Auth(control, { signup: "open" });
-    const tenants = new Tenants(fileStore(dataDir), {}, () => false, () => []);
-    const runtime = { control, auth, tenants, close: () => { tenants.close(); control.close(); } };
+    const tenants = new Tenants(
+      fileStore(dataDir),
+      {},
+      () => false,
+      () => [],
+    );
+    const runtime = {
+      control,
+      auth,
+      tenants,
+      close: () => {
+        tenants.close();
+        control.close();
+      },
+    };
     const app = createServerApp(runtime, cfg);
 
     try {
@@ -2723,8 +3177,21 @@ describe("what ships", () => {
     });
     const control = new Db(join(dataDir, "control.db"), CONTROL_MIGRATIONS);
     const auth = new Auth(control, { signup: "open" });
-    const tenants = new Tenants(fileStore(dataDir), {}, () => false, () => []);
-    const runtime = { control, auth, tenants, close: () => { tenants.close(); control.close(); } };
+    const tenants = new Tenants(
+      fileStore(dataDir),
+      {},
+      () => false,
+      () => [],
+    );
+    const runtime = {
+      control,
+      auth,
+      tenants,
+      close: () => {
+        tenants.close();
+        control.close();
+      },
+    };
     const app = createServerApp(runtime, cfg);
 
     try {
@@ -2839,8 +3306,21 @@ describe("what ships", () => {
     });
     const control = new Db(join(dataDir, "control.db"), CONTROL_MIGRATIONS);
     const auth = new Auth(control, { signup: "open" });
-    const tenants = new Tenants(fileStore(dataDir), {}, () => false, () => []);
-    const runtime = { control, auth, tenants, close: () => { tenants.close(); control.close(); } };
+    const tenants = new Tenants(
+      fileStore(dataDir),
+      {},
+      () => false,
+      () => [],
+    );
+    const runtime = {
+      control,
+      auth,
+      tenants,
+      close: () => {
+        tenants.close();
+        control.close();
+      },
+    };
     const app = createServerApp(runtime, cfg);
 
     try {
@@ -2901,12 +3381,25 @@ describe("configuration reference", () => {
       readFileSync(join(import.meta.dirname, "../src/config.ts"), "utf-8"),
       readFileSync(join(import.meta.dirname, "../src/cli.ts"), "utf-8"),
     ].join("\n");
-    const names = new Set(
-      [...sources.matchAll(/(?<![A-Z_])CONCORD_[A-Z_]+/g)].map((m) => m[0]),
-    );
+    const names = new Set([...sources.matchAll(/(?<![A-Z_])CONCORD_[A-Z_]+/g)].map((m) => m[0]));
     for (const bare of ["PORT", "RENDER_EXTERNAL_URL"]) names.add(bare);
     const doc = readFileSync(join(import.meta.dirname, "../../../docs/CONFIGURATION.md"), "utf-8");
     const missing = [...names].filter((name) => !doc.includes(`\`${name}\``));
     expect(missing, "variables read but not documented").toEqual([]);
+  });
+});
+
+describe("password help on /auth/config", () => {
+  it("is null unless the operator configured it", async () => {
+    const h = harness();
+    expect(await (await h.app.request("/api/auth/config")).json()).toMatchObject({ passwordHelp: null });
+  });
+
+  it("returns the operator's text as data, unchanged, for the page to show as plain text", async () => {
+    const text = 'Ask <b>ops</b> & "support" for a link.';
+    const h = harness({ passwordHelp: text });
+    const res = await h.app.request("/api/auth/config");
+    expect(res.headers.get("content-type")).toMatch(/application\/json/);
+    expect(await res.json()).toMatchObject({ passwordHelp: text });
   });
 });

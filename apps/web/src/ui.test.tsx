@@ -1,55 +1,31 @@
-import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { Segmented } from "./ui";
-import { Network } from "./App";
+import { describe, expect, it } from "vitest";
+import { MAX_CSV_BYTES, formatFileSize, readFile } from "./ui";
 
-const networks: Array<{ value: Network; label: string }> = [
-  { value: "mainnet", label: "Mainnet" },
-  { value: "testnet", label: "Testnet" },
-];
-
-describe("Segmented (network switch)", () => {
-  it("renders as a radiogroup with radio buttons", () => {
-    render(<Segmented label="Network" value="mainnet" options={networks} onChange={() => {}} />);
-
-    const group = screen.getByRole("radiogroup", { name: "Network" });
-    expect(group).toBeInTheDocument();
-
-    const mainnetRadio = screen.getByRole("radio", { name: "Mainnet" });
-    const testnetRadio = screen.getByRole("radio", { name: "Testnet" });
-    expect(mainnetRadio).toBeInTheDocument();
-    expect(testnetRadio).toBeInTheDocument();
+describe("readFile", () => {
+  it("rejects when no file is chosen", async () => {
+    await expect(readFile(undefined)).rejects.toThrow("Choose a CSV file first");
   });
 
-  it("calls onChange with the selected value when clicked", () => {
-    const onChange = vi.fn();
-    render(<Segmented label="Network" value="mainnet" options={networks} onChange={onChange} />);
-
-    fireEvent.click(screen.getByRole("radio", { name: "Testnet" }));
-
-    expect(onChange).toHaveBeenCalledWith("testnet");
-    expect(onChange).toHaveBeenCalledTimes(1);
+  it("rejects an 11 MB file immediately with a clear size message", async () => {
+    const big = new File([new Uint8Array(11 * 1024 * 1024)], "huge.csv", { type: "text/csv" });
+    expect(big.size).toBeGreaterThan(MAX_CSV_BYTES);
+    await expect(readFile(big)).rejects.toThrow(/exceeds the 10 MB upload limit/);
   });
 
-  it("reflects the current value in aria-checked", () => {
-    const { rerender } = render(<Segmented label="Network" value="mainnet" options={networks} onChange={() => {}} />);
-
-    const mainnetRadio = screen.getByRole("radio", { name: "Mainnet" });
-    const testnetRadio = screen.getByRole("radio", { name: "Testnet" });
-
-    expect(mainnetRadio).toHaveAttribute("aria-checked", "true");
-    expect(testnetRadio).toHaveAttribute("aria-checked", "false");
-
-    rerender(<Segmented label="Network" value="testnet" options={networks} onChange={() => {}} />);
-
-    expect(screen.getByRole("radio", { name: "Mainnet" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("radio", { name: "Testnet" })).toHaveAttribute("aria-checked", "true");
+  it("flags an .xlsx file renamed to .csv via ZIP magic bytes", async () => {
+    const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    const fakeCsv = new File([zipBytes], "export.csv", { type: "text/csv" });
+    await expect(readFile(fakeCsv)).rejects.toThrow(/Excel workbook or ZIP archive/);
   });
 
-  // Keyboard navigation — pending until the fix lands
-  it.todo("moves selection with ArrowRight and ArrowLeft");
+  it("reads a valid plain-text CSV file", async () => {
+    const csv = new File(["holder_id,units\nH1,100\n"], "register.csv", { type: "text/csv" });
+    expect(await readFile(csv)).toBe("holder_id,units\nH1,100\n");
+  });
 
-  it.todo("moves selection with Home and End");
-
-  it.todo("only the selected radio has tabindex=0");
+  it("formats file sizes cleanly", () => {
+    expect(formatFileSize(512)).toBe("512 B");
+    expect(formatFileSize(2048)).toBe("2.0 KB");
+    expect(formatFileSize(11 * 1024 * 1024)).toBe("11.0 MB");
+  });
 });

@@ -60,7 +60,8 @@ describe("offline API failures", () => {
     }
 
     expect(unauthorized).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledOnce();
+    // A GET that never got through is tried once more; see api.timeout.test.ts.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

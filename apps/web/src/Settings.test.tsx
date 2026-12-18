@@ -56,6 +56,7 @@ const team: Team = {
 function renderSettings() {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === "/org/members") return team as never;
+    if (path === "/auth/sessions") return [] as never;
     return {} as never;
   });
 

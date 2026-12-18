@@ -73,6 +73,21 @@ Currently, Concord tracks the latest commit on `main` (`SECURITY.md#L45`), and d
    - Update `"version"` in [`package.json`](../package.json), [`packages/core/package.json`](../packages/core/package.json), [`services/api/package.json`](../services/api/package.json), and [`apps/web/package.json`](../apps/web/package.json).
    - Update [`SECURITY.md`](../SECURITY.md) if the supported-versions policy changes.
    - Create an annotated tag (`git tag -a vX.Y.Z -m "vX.Y.Z"`) and push the tag to the repository.
+5. **Let the release workflow publish it.** Pushing the tag runs
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml), which publishes a GitHub Release with the
+   dashboard archive, a `SHA256SUMS` file and notes grouped by Conventional Commit type (breaking changes first).
+   - It refuses a tag that is not `vX.Y.Z` or `vX.Y.Z-rc.1`, or that differs from the `"version"` in any of the four
+     `package.json` files in step 4. Nothing is published then; fix the versions, move the tag to the new commit
+     (`git tag -f -a` and `git push --force origin vX.Y.Z`) or delete it and tag again.
+   - A tag with a `-` in it is published as a pre-release. A stable tag's notes cover everything since the previous
+     stable tag.
+   - The notes come from commit subjects. Deprecations and schema migrations
+     ([`docs/versioning.md`](./versioning.md#release-notes)) have no commit type, so copy them from
+     [`CHANGELOG.md`](../CHANGELOG.md) into the release by editing it.
+   - If the job fails after the tag was accepted, re-run it from the Actions tab. If a release was already created,
+     delete the release (not the tag) first, or `gh release create` will refuse.
+   - Check a release the way operators do: download the archive and `SHA256SUMS` into one folder, extract, and run
+     `sha256sum --check SHA256SUMS` (see [`SECURITY.md`](../SECURITY.md#verifying-a-release)).
 
 ---
 

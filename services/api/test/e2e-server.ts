@@ -4,7 +4,7 @@ import { serve } from "@hono/node-server";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { Hono } from "hono";
 import type { AssetDescription } from "../src/chain.js";
-import { harness } from "./helpers.js";
+import { harness, u } from "./helpers.js";
 
 /**
  * The service the Playwright smoke test drives. It is the real API over in-memory databases and
@@ -39,6 +39,23 @@ Object.assign(chain, {
 chain.latest = 100;
 chain.push(contractId, "mint", 30, { to: holder, amount: 100n * 10_000_000n });
 
+// The golden-path asset. A classic asset, so Concord takes opening balances (a baseline) instead of
+// replaying events. Two holders have units on chain. The register file in apps/web/e2e/fixtures
+// names them, and also a third holder who has nothing on chain, so reconciling it gives a
+// quantity mismatch for the second holder and a "not on chain" break for the third. The seeds and
+// so the addresses are fixed; the spec checks the file still names exactly these.
+const seededKey = (seed: number) => Keypair.fromRawEd25519Seed(Buffer.alloc(32, seed)).publicKey();
+const bondIssuer = seededKey(9);
+const bondHolders = { amara: seededKey(2), tunde: seededKey(3), ngozi: seededKey(4) };
+const bondAsset = `BOND:${bondIssuer}`;
+chain.baselineResult = {
+  ledger: 90,
+  openings: new Map([
+    [bondHolders.amara, { amount: u(100), asOfLedger: 90 }],
+    [bondHolders.tunde, { amount: u(60), asOfLedger: 90 }],
+  ]),
+};
+
 const registerCsv = `holder_id,holder_name,account,units,status\nH-E2E,E2E Holder,${holder},90,active\n`;
 
 const MIME: Record<string, string> = {
@@ -57,7 +74,7 @@ app.route("/", api);
 
 app.get("/__e2e__/fixtures", (c) => {
   c.header("cache-control", "no-store");
-  return c.json({ contractId, holder, registerCsv });
+  return c.json({ contractId, holder, registerCsv, bond: { asset: bondAsset, holders: bondHolders } });
 });
 
 // The dashboard, exactly as the production server serves it: a file when it exists, otherwise the

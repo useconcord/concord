@@ -46,9 +46,24 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   flag, suggests the closest known one and points to `concord --help`, instead of Node's raw
   parser message (#581).
 - Register imports reject as-of times more than five minutes in the future (#100).
+- Choosing the other network while an asset page is open now switches to it and returns to the
+  overview. Before, the switcher jumped back to the asset's network and the overview opened on
+  the network you had just left (#874).
+- The dashboard no longer waits forever on a request that hangs. A call fails with "The Concord
+  server did not answer in time" after 30 seconds (5 minutes for a register, journal or
+  instructions upload), a read that never got through is tried once more, and writes are never
+  repeated (#836).
 
 ### Added
 
+- A guide to reviewing and signing off breaks, [`docs/reviewing-breaks.md`](./docs/reviewing-breaks.md):
+  what each break type means, its usual causes and what to do first, and which status to choose.
+  The sign-off panel on the dashboard now links to it.
+- Tagged releases (#909): pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which refuses a
+  tag that differs from the `version` in the four `package.json` files, runs the build, type check and tests,
+  and publishes a GitHub Release with the dashboard archive, a `SHA256SUMS` file and notes grouped by
+  Conventional Commit type. `scripts/release.mts` holds the checks and the notes; see "Verifying a release" in
+  `SECURITY.md`.
 - Archive a generated audit pack (#580): `POST /api/assets/:id/audit-packs` stores the pack's
   exact JSON bytes (compressed) with its digest, period, author and time;
   `GET /api/assets/:id/audit-packs` lists them and `GET /api/assets/:id/audit-packs/:packId`

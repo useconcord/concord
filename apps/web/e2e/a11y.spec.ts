@@ -38,6 +38,8 @@ test.beforeEach(async ({ page }) => {
       body = { me: new URL(route.request().url()).hash ? null : me };
     } else if (path === "/overview") {
       body = { networks: ["mainnet", "testnet"], assets: [asset] };
+    } else if (path === "/auth/sessions") {
+      body = [];
     } else if (path === "/org/members") {
       body = { members: [], invites: [] };
     } else if (path.endsWith("/holdings")) {

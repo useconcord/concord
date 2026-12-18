@@ -8,11 +8,12 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "e2e": "playwright test e2e/smoke.spec.ts",
+    "e2e": "playwright test e2e/smoke.spec.ts e2e/golden-path.spec.ts e2e/mobile-layout.spec.ts",
     "test:a11y": "playwright test e2e/a11y.spec.ts",
     "test": "vitest run"
   },
   "dependencies": {
+    "@concord/core": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -27,6 +28,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "axe-core": "^4.14.0",
     "jsdom": "^27.4.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.7.0",

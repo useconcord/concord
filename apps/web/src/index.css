@@ -106,6 +106,10 @@ body {
     border-bottom: 1px solid var(--line-strong);
     white-space: nowrap;
   }
+  /* Sort buttons in headings keep the 24px minimum touch height. */
+  .tbl th button {
+    min-height: 24px;
+  }
   .tbl td {
     padding: 8px 12px;
     vertical-align: top;

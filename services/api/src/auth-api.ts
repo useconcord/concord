@@ -18,6 +18,8 @@ export interface ApiOptions {
   maxAssetsPerOrg: number;
   trustProxyHops: number;
   google?: { clientId: string; clientSecret: string };
+  /** Plain text for the sign-in page's "Forgot your password?" section: whom to ask for a reset link. */
+  passwordHelp?: string;
   /** For tests. */
   fetch?: typeof fetch;
   limiter?: RateLimiter;
@@ -160,6 +162,7 @@ export function authRoutes(auth: Auth, options: ApiOptions): Hono {
       ephemeral: options.ephemeral,
       networks: options.networks,
       defaultNetwork: options.defaultNetwork,
+      passwordHelp: options.passwordHelp ?? null,
     }),
   );
 

@@ -77,7 +77,12 @@ export interface Config {
   google?: { clientId: string; clientSecret: string };
   /** scrypt work factors for new password hashes. Unset keeps the built-in default. */
   passwordCost?: { N: number; r: number; p: number };
+  /** Shown on the sign-in page under "Forgot your password?": whom to ask for a reset link. */
+  passwordHelp?: string;
 }
+
+/** Longest CONCORD_PASSWORD_HELP accepted: a sentence or two of contact details, not a page. */
+export const PASSWORD_HELP_MAX = 500;
 
 /** Removed settings. Naming them stops a stale environment from being silently half-applied. */
 const RETIRED: Record<string, string> = {
@@ -93,7 +98,7 @@ const KNOWN_CONCORD_SETTINGS = [
   "CONCORD_CHECK_ON_OPEN", "CONCORD_DATA_DIR", "CONCORD_DEFAULT_NETWORK", "CONCORD_EPHEMERAL",
   "CONCORD_GOOGLE_CLIENT_ID", "CONCORD_GOOGLE_CLIENT_SECRET", "CONCORD_GOOGLE_CLIENT_SECRET_FILE", "CONCORD_HOST",
   "CONCORD_MAINNET_HORIZON_URLS", "CONCORD_MAINNET_RPC_URLS",
-  "CONCORD_MAX_ASSETS", "CONCORD_MAX_INVITES", "CONCORD_ORG", "CONCORD_PASSWORD_COST",
+  "CONCORD_MAX_ASSETS", "CONCORD_MAX_INVITES", "CONCORD_ORG", "CONCORD_PASSWORD_COST", "CONCORD_PASSWORD_HELP",
   "CONCORD_PORT", "CONCORD_PUBLIC_URL", "CONCORD_RPC_HEADERS", "CONCORD_RPC_HEADERS_FILE",
   "CONCORD_SIGNING_KEY", "CONCORD_SIGNUP", "CONCORD_SQLITE_SYNCHRONOUS", "CONCORD_SYNC_ASSET_BUDGET", "CONCORD_SYNC_CONCURRENCY", "CONCORD_SYNC_INTERVAL", "CONCORD_TESTNET_HORIZON_URLS",
   "CONCORD_TESTNET_RPC_URLS", "CONCORD_TRUST_PROXY", "CONCORD_USER_AGENT_SUFFIX", "CONCORD_WEB_DIR",
@@ -315,6 +320,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
     maxInvitesPerOrg: integer(env, "CONCORD_MAX_INVITES", 100, 1, 10000),
     ephemeral: flag(env, "CONCORD_EPHEMERAL", false),
   };
+  const passwordHelp = env.CONCORD_PASSWORD_HELP?.trim();
+  if (passwordHelp) {
+    if (passwordHelp.length > PASSWORD_HELP_MAX) {
+      throw new Error(`CONCORD_PASSWORD_HELP must be at most ${PASSWORD_HELP_MAX} characters`);
+    }
+    config.passwordHelp = passwordHelp;
+  }
   if (env.CONCORD_SIGNING_KEY) {
     config.signingKey = resolve(ROOT, env.CONCORD_SIGNING_KEY);
   }

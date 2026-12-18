@@ -117,6 +117,42 @@ view (`apps/web/src/breaks.tsx`). Movement and distribution breaks follow the sa
 4. **No explicit `COMMIT` / `ROLLBACK`:** `Db.migrate` wraps each entry in its own transaction (`BEGIN` / `COMMIT`); a `COMMIT` inside a migration ends the transaction prematurely and masks errors ([`tenancy.test.ts`](./services/api/test/tenancy.test.ts#L1211-L1225)).
 5. **Upgrade test, fixture, and docs:** Test upgrading from the prior schema version, run [`make-db-fixtures.ts`](./services/api/test/fixtures/make-db-fixtures.ts) to commit the new `org-v<N>.db` / `control-v<N>.db` fixture for [`migrations.test.ts`](./services/api/test/migrations.test.ts#L60-L71), and update [`docs/schema.md`](./docs/schema.md) and [`CHANGELOG.md`](./CHANGELOG.md). See [`docs/contributing/migrations.md`](./docs/contributing/migrations.md) for the full guide.
 
+## Adding an API route safely (tenant isolation tests)
+
+`services/api/test/tenancy.test.ts` is the safety net against cross-tenant data leaks. It enumerates every route registered on the Hono app and enforces that each route is either explicitly listed in `PUBLIC` or covered by `probes(s)`.
+
+### Checklist when adding a route
+
+1. **Mount on `priv`:** Add authenticated workspace routes to `priv` in `services/api/src/api.ts` so they automatically pass through the session cookie and `x-concord-org` middleware and receive `c.var.ws` (scoped to the caller's workspace SQLite file).
+2. **Add the route to `probes(s)`:** In `services/api/test/tenancy.test.ts`, add an entry for `"<METHOD> /api/..."` that calls the route using workspace A's IDs.
+3. **Keep it out of `PUBLIC`:** Only add a route to `PUBLIC` if it is intentionally anonymous (such as `/api/health` or `/api/auth/signin`). Every non-`PUBLIC` route is automatically asserted to return `401` when called without a session.
+4. **Seed a marker string if introducing new tenant data:** If your route reads from a new table or column, seed a distinctive string for workspace A in `seed()` and append that string to `MARKERS`.
+5. **Run the isolation suite:**
+   ```sh
+   pnpm --filter @concord/api test -- test/tenancy.test.ts
+   ```
+
+### What the `MARKERS` check proves — and its limits
+
+- **What it proves:** For every entry in `probes(s)`, the test calls the route as workspace B (authenticated as Bob, passing workspace A's asset/register/run/action IDs) and asserts that the response text does not contain any string in `MARKERS` or workspace A's holder address (`s.holder`). It also verifies that unauthenticated callers receive `401`.
+- **What it does *not* prove:**
+  - It only detects leaks of seeded marker strings in the HTTP response body. Unseeded fields (such as numeric totals, booleans, or a new table with no marker in `seed()`) will not be caught unless you seed a marker for them.
+  - It does not automatically detect cross-tenant write side effects (for example, a `POST`/`DELETE` that mutates workspace A's database while returning a generic `200` or `404`). For mutating routes, assert that workspace A's state is unchanged.
+  - It does not catch timing or existence side-channels (e.g. different status codes for "ID exists in another workspace" vs "ID does not exist").
+
+### Worked example: adding `GET /api/assets/:id/summary-note`
+
+1. Register the route on `priv` in `services/api/src/api.ts`:
+   ```ts
+   priv.get("/assets/:id/summary-note", (c) => c.json(c.var.ws.summaryNote(id(c))));
+   ```
+2. In `services/api/test/tenancy.test.ts`, seed a unique value for workspace A in `seed()` (e.g. `"alpha-summary-secret"`) and add `"alpha-summary-secret"` to `MARKERS`.
+3. Add the probe to `probes(s)`:
+   ```ts
+   "GET /api/assets/:id/summary-note": { path: "/api/assets/FUND/summary-note" },
+   ```
+4. Do **not** add it to `PUBLIC`. Run `pnpm --filter @concord/api test -- test/tenancy.test.ts` to confirm anonymous requests return `401` and workspace B never sees `"alpha-summary-secret"`.
+
 ## Reporting problems
 
 - Bugs and feature ideas: use the issue templates.
@@ -144,8 +180,10 @@ Coverage, the accessibility checks and the browser smoke test run only on the
 - [`docs/MAINTAINERS.md`](./docs/MAINTAINERS.md): triage, merge and release rules.
 - [`docs/contributing/review-checklist.md`](./docs/contributing/review-checklist.md): what reviewers check on every pull request.
 - [`docs/contributing/web-dev.md`](./docs/contributing/web-dev.md): running the dashboard locally against testnet or a fake chain.
+- [`docs/contributing/web-tab.md`](./docs/contributing/web-tab.md): adding a tab to the asset page of the dashboard.
 - [`docs/browser-support.md`](./docs/browser-support.md): browser requirements and fallback behaviours.
 - [`docs/web-routes.md`](./docs/web-routes.md): dashboard route paths, URL query parameters and safe deep-link sharing.
+- [`docs/web-errors.md`](./docs/web-errors.md): how server errors reach the dashboard: each status, `ApiError`, the 401 sign-out event, the `x-concord-org` stale-tab guard and `retry-after`.
 - [`docs/contributing/chain-source.md`](./docs/contributing/chain-source.md): reading the ledger from a new source.
 - [`docs/contributing/core-tests.md`](./docs/contributing/core-tests.md): testing guidelines in `packages/core`.
 - [`docs/contributing/csv-column.md`](./docs/contributing/csv-column.md): adding a column to the register, journal or instructions CSV.
@@ -156,3 +194,4 @@ Coverage, the accessibility checks and the browser smoke test run only on the
 - [`docs/FAQ.md`](./docs/FAQ.md): frequently asked questions.
 - [`docs/adr/0005-hash-routing-same-origin.md`](./docs/adr/0005-hash-routing-same-origin.md): why the dashboard uses hash routing and is served from the API's origin.
 - [`docs/SECURITY-MODEL.md`](./docs/SECURITY-MODEL.md): trust boundaries, cookies, rate limits, and what an operator can see.
+- [`docs/AUTH.md`](./docs/AUTH.md): contributor overview of authentication, scrypt, sessions, workspace binding, and cookies.

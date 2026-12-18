@@ -53,8 +53,10 @@ stored and how to remove it: [`docs/privacy.md`](./docs/privacy.md).
 A **workspace** holds the assets an organisation watches and the books it uploads, in a SQLite
 file of its own ([why](./docs/adr/0001-sqlite-per-tenant.md), [isolation](./docs/tenancy.md)). People
 sign in with email and password, or with Google ([setup](./docs/google-signin.md)); Concord sends no
-email, so invitations travel by link. **Owners** manage people and assets, **Members** do the rest
-([roles](./docs/roles.md)). `CONCORD_SIGNUP=open` lets anyone create a workspace, `CONCORD_SIGNUP=code`
+email, so invitations travel by link. **Owners** manage people, workspace settings, and asset
+archiving/removal; **Members** handle day-to-day operations including watching/editing assets,
+importing/deleting registers, and break notes ([roles](./docs/roles.md),
+[permission matrix](./docs/PERMISSIONS.md)). `CONCORD_SIGNUP=open` lets anyone create a workspace, `CONCORD_SIGNUP=code`
 needs a code from `pnpm concord signup-code`; see the [operator guide](./docs/operator-guide.md).
 
 ## Command line
@@ -105,9 +107,12 @@ Concord is a single process with a background indexer and SQLite files, so it ne
 always-on instance with a local disk. It does not fit serverless hosts.
 [`render.yaml`](./render.yaml) deploys it to Render's **free** plan for a preview only: that plan
 has no persistent disk, so every account, upload and sign-off is erased when the service restarts or
-spins down after fifteen idle minutes (set `CONCORD_EPHEMERAL=1` to make the dashboard say so). For
-anything people should come back to, use an instance with a disk at `/data` and leave that variable unset;
-the [paid Render disk and migration guide](./docs/deploy/render.md) covers that move.
+spins down after fifteen idle minutes (set `CONCORD_EPHEMERAL=1` to make the dashboard say so), and
+restarts also reset all in-memory rate-limit and lockout counters. For anything people should come
+back to, use a single instance with a disk at `/data` and leave that variable unset; the
+[paid Render disk and migration guide](./docs/deploy/render.md) covers that move. Running more than
+one instance halves in-memory rate-limit protection and breaks OAuth callbacks because the OAuth
+state signing secret is per process (tracked in [#695](https://github.com/useconcord/concord/issues/695)).
 
 TLS: [nginx and Certbot](./docs/deploy/nginx.md), [Caddy](./docs/deploy/caddy.md). Hosts:
 [Docker Compose](./docs/deploy/docker-compose.md) (copy `.env.example` to `.env` at the repository
@@ -124,9 +129,10 @@ Stellar concepts for finance and compliance readers: [`docs/glossary-stellar.md`
 Architecture decisions: [`docs/adr/`](./docs/adr/README.md).
 
 - [`docs/overview.md`](./docs/overview.md): what it does, what it flags, why now, who buys it.
-- [`docs/limits.md`](./docs/limits.md): the deliberate limits (fractions of the smallest unit in splits drop unless cash in lieu is configured); [`docs/ROADMAP.md`](./docs/ROADMAP.md)
+- [`docs/limits.md`](./docs/limits.md): the deliberate limits (fractions of the smallest unit in splits drop unless cash in lieu is configured; rate-limit and lockout counters live in memory and reset on restart, and each process has its own OAuth state secret — see [#695](https://github.com/useconcord/concord/issues/695)); [`docs/ROADMAP.md`](./docs/ROADMAP.md)
   says which are next to fall.
 - [`docs/baselines.md`](./docs/baselines.md): opening balances (baselines), Horizon paging, per-holder cutoffs, and blind spots.
+- [`docs/importing-a-register.md`](./docs/importing-a-register.md): the register file, choosing the as-of time (end of day, time zones), the chain-behind warning, rejected rows, and a sample file.
 - [`docs/troubleshooting-indexing.md`](./docs/troubleshooting-indexing.md): troubleshooting guide for indexing and chain errors.
 - **Scale**: [`docs/capacity.md`](./docs/capacity.md) documents measured limits up to 1,000,000 events (~1.2s replay time, ~640 MB RSS, ~322 MB SQLite footprint per million events), with reproducible benchmark script.
 - [`docs/prior-art.md`](./docs/prior-art.md): the prior-art check against the brief's first kill

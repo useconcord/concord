@@ -152,6 +152,7 @@ export function createServerApp(runtime: Runtime, config: Config): Hono {
       maxAssetsPerOrg: config.maxAssetsPerOrg,
       trustProxyHops: config.trustProxyHops,
       ...(config.google ? { google: config.google } : {}),
+      ...(config.passwordHelp ? { passwordHelp: config.passwordHelp } : {}),
     }),
   );
 

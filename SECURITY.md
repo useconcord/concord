@@ -98,8 +98,23 @@ If you conduct your research in good faith in accordance with this policy:
 | Version / Branch | Supported | Notes |
 | :--- | :---: | :--- |
 | `main` (HEAD) | Yes | Currently supported; continuously patched. |
-| Tagged releases | Planned | Once semver releases are tagged, the current and immediate previous minor release will receive security patches. |
+| Tagged releases (`vX.Y.Z`) | Yes, from the first tag | The current and immediate previous minor release receive security patches. Each tag is published as a GitHub Release with the built dashboard and a `SHA256SUMS` file. |
 | Historical commits | No | Untagged historical commits prior to `main` HEAD are not supported. |
+
+### Verifying a release
+
+Pushing a `vX.Y.Z` tag runs [`.github/workflows/release.yml`](./.github/workflows/release.yml). It
+publishes a release only if the tag equals the `version` in `package.json`,
+`packages/core/package.json`, `services/api/package.json` and `apps/web/package.json`, and the
+build, type check and tests pass. A `-` in the tag (`v1.2.3-rc.1`) makes it a pre-release.
+
+Each release carries the dashboard as `concord-web-vX.Y.Z.tar.gz` and a `SHA256SUMS` file that lists
+the archive and every file inside it. To check a download, put both in one folder, extract the
+archive there and run:
+
+```sh
+sha256sum --check SHA256SUMS
+```
 
 ---
 

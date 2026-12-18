@@ -1,0 +1,135 @@
+name: Release
+
+# Pushing a tag like v1.2.3 (or v1.2.3-rc.1) publishes a GitHub Release: the built dashboard as an
+# archive, a SHA256SUMS file for it, and notes grouped by Conventional Commit type. The tag has to
+# match the "version" in every package.json that docs/MAINTAINERS.md lists, or nothing is published.
+# See "Release Checklist" in docs/MAINTAINERS.md for how to cut one.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The notes read the history between this tag and the previous one.
+          fetch-depth: 0
+          persist-credentials: false
+      # Version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+      # Node 24 runs the script as it is, with no build step. The tag comes in through the environment, never spliced into a script.
+      - name: Tag matches the package versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/release.mts check "$TAG"
+      - name: Release script tests
+        run: node --test scripts/release.test.mts
+      - run: pnpm install --frozen-lockfile
+      # The API and the dashboard import packages/core from its build output, so build first.
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      - name: Package the dashboard
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          name="concord-web-${TAG}"
+          stage="$RUNNER_TEMP/stage"
+          out="$PWD/release"
+          mkdir -p "$stage" "$out"
+          cp -R apps/web/dist "$stage/$name"
+          # Same inputs, same bytes: sorted names, the tagged commit's time, no owner, no gzip header time.
+          mtime="@$(git log -1 --format=%ct "$TAG")"
+          cd "$stage"
+          find "$name" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$out/files.sums"
+          tar --sort=name --mtime="$mtime" --owner=0 --group=0 --numeric-owner -cf - "$name" | gzip -n -9 > "$out/$name.tar.gz"
+          cd "$out"
+          { sha256sum "$name.tar.gz"; cat files.sums; } > SHA256SUMS
+          rm files.sums
+      - name: Check the archive against its checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          check="$RUNNER_TEMP/check"
+          mkdir -p "$check"
+          cp "release/concord-web-${TAG}.tar.gz" release/SHA256SUMS "$check"
+          cd "$check"
+          tar -xzf "concord-web-${TAG}.tar.gz"
+          sha256sum --check --strict SHA256SUMS
+
+      - name: Release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## What's changed"
+            echo
+            node scripts/release.mts notes "$TAG"
+            echo
+            echo "### Verify the download"
+            echo
+            echo "Built from commit \`$GITHUB_SHA\`. Put \`concord-web-${TAG}.tar.gz\` and \`SHA256SUMS\` in one folder, extract the archive there, then run:"
+            echo
+            echo '```sh'
+            echo "sha256sum --check SHA256SUMS"
+            echo '```'
+            echo
+            echo "\`SHA256SUMS\` lists the archive and every file inside it."
+          } > release/NOTES.md
+          cat release/NOTES.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only this job can write to the repository, and it runs nothing from the repository: it takes the
+  # files the job above produced and hands them to the GitHub CLI.
+  publish:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          flags=()
+          # v1.2.3-rc.1 is a pre-release; it is never marked as the latest release.
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "release/concord-web-${TAG}.tar.gz" release/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Concord ${TAG}" \
+            --notes-file release/NOTES.md \
+            "${flags[@]}"

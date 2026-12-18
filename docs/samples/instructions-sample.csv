@@ -1,0 +1,8 @@
+ref,type,account,units,issued_at,approved_by,reason
+CTL-101,freeze,GEXAMPLE_ALICE,,2026-11-10T09:00:00Z,Priya Nair,Court order received 2026-11-10
+CTL-102,clawback,GEXAMPLE_BOB,250,2026-11-12T10:00:00Z,Priya Nair,Erroneous allocation reversed
+CTL-103,unfreeze,GEXAMPLE_ALICE,,2026-11-15T09:00:00Z,Priya Nair,Order lifted
+CTL-104,authorize,GEXAMPLE_CAROL,,2026-11-05T09:00:00Z,Marcus Webb,New investor onboarded
+CTL-105,freeze,GEXAMPLE_DAVE,,2026-11-19T18:00:00Z,Marcus Webb,Sanctions screening hit
+CTL-106,freeze,GEXAMPLE_FRANK,,2026-11-17T10:00:00Z,Priya Nair,Approval written up after the freeze
+CTL-107,authorize,GEXAMPLE_GRACE,,2027-11-18T09:00:00Z,Marcus Webb,Typo in the year

@@ -1,7 +1,7 @@
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AssetSummary, type ChainEvent } from "../api";
-import { Addr, Button, Empty, ErrorNote, Field, Skeleton, TableWrap, Tx, Units, inputClass, when } from "../ui";
+import { Addr, Button, Empty, ErrorNote, Field, Skeleton, TableWrap, Tx, Units, inputClass, localToIso, when } from "../ui";
 
 const KINDS: Array<[string, string]> = [
   ["", "All events"],
@@ -22,6 +22,9 @@ export function Events({ asset }: { asset: AssetSummary }) {
   const [kind, setKind] = useState("");
   const [typed, setTyped] = useState("");
   const [address, setAddress] = useState("");
+  const [txTyped, setTxTyped] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [rows, setRows] = useState<ChainEvent[]>();
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +40,8 @@ export function Events({ asset }: { asset: AssetSummary }) {
     return () => clearTimeout(id);
   }, [typed]);
 
+  const txFilter = txTyped.replace(/\s+/g, "").toLowerCase();
+
   const load = async (before?: string) => {
     const request = ++latest.current;
     setBusy(true);
@@ -44,6 +49,8 @@ export function Events({ asset }: { asset: AssetSummary }) {
       const q = new URLSearchParams({ limit: String(PAGE) });
       if (kind) q.set("kind", kind);
       if (address) q.set("address", address);
+      if (from) q.set("from", localToIso(from));
+      if (to) q.set("to", localToIso(to));
       if (before) q.set("before", before);
       const page = await api<ChainEvent[]>(`/assets/${asset.id}/events?${q}`);
       if (request !== latest.current) return;
@@ -60,9 +67,20 @@ export function Events({ asset }: { asset: AssetSummary }) {
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load is recreated on each render; query inputs (asset.id, kind, address) trigger fetch
-  }, [asset.id, kind, address]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load is recreated on each render; query inputs trigger fetch and reset pagination
+  }, [asset.id, kind, address, from, to]);
 
+  const fromMs = from ? Date.parse(localToIso(from)) : undefined;
+  const toMs = to ? Date.parse(localToIso(to)) : undefined;
+  const visible = rows?.filter((e) => {
+    if (txFilter && !e.txHash.toLowerCase().includes(txFilter)) return false;
+    const t = Date.parse(e.closedAt);
+    if (fromMs !== undefined && !Number.isNaN(fromMs) && t < fromMs) return false;
+    if (toMs !== undefined && !Number.isNaN(toMs) && t > toMs) return false;
+    return true;
+  });
+
+  const hasFilter = Boolean(kind || address || txFilter || from || to);
   const stale = rows !== undefined && asset.syncedLedger !== readAt;
   return (
     <div className="flex flex-col gap-6">
@@ -78,7 +96,7 @@ export function Events({ asset }: { asset: AssetSummary }) {
             </select>
           </Field>
         </div>
-        <div className="min-w-[260px] flex-1 md:max-w-xl">
+        <div className="min-w-[220px] flex-1 md:max-w-sm">
           <Field label="Address">
             <input
               value={typed}
@@ -88,6 +106,27 @@ export function Events({ asset }: { asset: AssetSummary }) {
             />
           </Field>
         </div>
+        <div className="min-w-[220px] flex-1 md:max-w-sm">
+          <Field label="Transaction hash">
+            <input
+              value={txTyped}
+              onChange={(e) => setTxTyped(e.target.value)}
+              placeholder="Paste tx hash…"
+              className={`${inputClass} num`}
+              spellCheck={false}
+            />
+          </Field>
+        </div>
+        <div className="w-[190px]">
+          <Field label="From">
+            <input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
+          </Field>
+        </div>
+        <div className="w-[190px]">
+          <Field label="To">
+            <input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} />
+          </Field>
+        </div>
         <Button busy={busy} onClick={() => void load()}>
           <ArrowsClockwise size={16} />
           {stale ? "Show newer events" : "Refresh"}
@@ -95,44 +134,46 @@ export function Events({ asset }: { asset: AssetSummary }) {
       </div>
       {error && <ErrorNote message={error} />}
       {!rows && !error && <Skeleton rows={8} />}
-      {rows?.length === 0 && (
-        <Empty title={kind || address ? "No events match" : "No events indexed yet"}>
+      {visible?.length === 0 && (
+        <Empty title={hasFilter ? "No events match" : "No events indexed yet"}>
           {asset.state === "indexing"
             ? "Events appear here once the asset's history has been read."
             : `Concord indexes transfer, mint, burn, clawback and authorisation events from ledger ${asset.startLedger ?? "the start of its history"}.`}
         </Empty>
       )}
-      {rows && rows.length > 0 && (
-        <TableWrap>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Closed</th>
-                <th className="r">Ledger</th>
-                <th>Event</th>
-                <th>From</th>
-                <th>To</th>
-                <th className="r">Units</th>
-                <th>Transaction</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((e) => (
-                <tr key={e.id}>
-                  <td className="whitespace-nowrap text-[13px]">{when(e.closedAt)}</td>
-                  <td className="r num">{e.ledger}</td>
-                  <td className="text-[13px]">{describe(e)}</td>
-                  <td>{e.from && <Addr value={e.from} />}</td>
-                  <td>{e.to && <Addr value={e.to} />}</td>
-                  <td className="r">{e.units !== null && <Units value={e.units} />}</td>
-                  <td>
-                    <Tx hash={e.txHash} />
-                  </td>
+      {visible && visible.length > 0 && (
+        <div aria-busy={busy} className={busy ? "opacity-50 transition-opacity" : "transition-opacity"}>
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Closed</th>
+                  <th className="r">Ledger</th>
+                  <th>Event</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th className="r">Units</th>
+                  <th>Transaction</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+              </thead>
+              <tbody>
+                {visible.map((e) => (
+                  <tr key={e.id}>
+                    <td className="whitespace-nowrap text-[13px]">{when(e.closedAt)}</td>
+                    <td className="r num">{e.ledger}</td>
+                    <td className="text-[13px]">{describe(e)}</td>
+                    <td>{e.from && <Addr value={e.from} />}</td>
+                    <td>{e.to && <Addr value={e.to} />}</td>
+                    <td className="r">{e.units !== null && <Units value={e.units} />}</td>
+                    <td>
+                      <Tx hash={e.txHash} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        </div>
       )}
       {more && rows && (
         <div>
