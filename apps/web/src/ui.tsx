@@ -216,7 +216,7 @@ export function Addr({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="text-muted">none</span>;
   const kind = value.startsWith("C") ? "contract" : "account";
   return (
-    <span className="group inline-flex items-center gap-1">
+    <span data-full-value={value} className="group inline-flex items-center gap-1">
       <button
         type="button"
         title={`${value} (click to copy)`}
@@ -259,16 +259,18 @@ export function Tx({ hash }: { hash: string | null | undefined }) {
   const network = useContext(NetworkContext);
   if (!hash) return null;
   return (
-    <a
-      href={`${explorer(network)}/tx/${hash}`}
-      target="_blank"
-      rel="noreferrer"
-      className="num inline-flex items-center gap-1 hover:text-accent"
-      title={hash}
-    >
-      {hash.slice(0, 8)}
-      <ArrowSquareOut size={12} />
-    </a>
+    <span data-full-value={hash} className="inline-flex items-center">
+      <a
+        href={`${explorer(network)}/tx/${hash}`}
+        target="_blank"
+        rel="noreferrer"
+        className="num inline-flex items-center gap-1 hover:text-accent"
+        title={hash}
+      >
+        {hash.slice(0, 8)}
+        <ArrowSquareOut size={12} />
+      </a>
+    </span>
   );
 }
 
