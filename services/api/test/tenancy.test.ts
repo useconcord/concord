@@ -231,6 +231,7 @@ function probes(s: Seeded): Record<string, Probe> {
 /** Routes that answer without a session, by design. */
 const PUBLIC = new Set([
   "GET /api/health",
+  "POST /api/client-errors",
   "GET /api/auth/config",
   "GET /api/auth/me",
   "GET /api/auth/session",
@@ -3401,5 +3402,58 @@ describe("password help on /auth/config", () => {
     const res = await h.app.request("/api/auth/config");
     expect(res.headers.get("content-type")).toMatch(/application\/json/);
     expect(await res.json()).toMatchObject({ passwordHelp: text });
+  });
+});
+
+describe("client-side render error reporting (/api/client-errors)", () => {
+  it("accepts only technical fields, sanitizes route tokens, and enforces rate limits", async () => {
+    const h = harness();
+    const logged: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      logged.push(args);
+    });
+    try {
+      const res = await h.app.request("/api/client-errors", {
+        method: "POST",
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({
+          message: "Cannot read properties of undefined",
+          componentStack: "\n    at Reconciliation\n    at Shell",
+          route: "#/invite/secret-token-123?email=leak@example.com",
+          appVersion: "0.1.0",
+          email: "should-not-be-logged@example.com",
+        }),
+      });
+      expect(res.status).toBe(204);
+      expect(logged).toHaveLength(1);
+      const serialized = String(logged[0]![1]);
+      expect(serialized).toContain("Cannot read properties of undefined");
+      expect(serialized).toContain("#/invite/:token");
+      expect(serialized).not.toContain("secret-token-123");
+      expect(serialized).not.toContain("leak@example.com");
+      expect(serialized).not.toContain("should-not-be-logged@example.com");
+
+      // Missing message is rejected with 400.
+      const bad = await h.app.request("/api/client-errors", {
+        method: "POST",
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ route: "#/" }),
+      });
+      expect(bad.status).toBe(400);
+
+      // Rate-limited after 20 reports from the same IP in 10 minutes.
+      let lastStatus = 204;
+      for (let i = 0; i < 20; i++) {
+        const next = await h.app.request("/api/client-errors", {
+          method: "POST",
+          headers: { origin: ORIGIN, "content-type": "application/json" },
+          body: JSON.stringify({ message: `boom ${i}` }),
+        });
+        lastStatus = next.status;
+      }
+      expect(lastStatus).toBe(429);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

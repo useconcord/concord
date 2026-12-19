@@ -9,6 +9,7 @@ import {
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
+  type ErrorInfo,
   type ReactNode,
 } from "react";
 import { download, type Issue, type Network } from "./api";
@@ -360,6 +361,49 @@ export function TemplateLink({ kind }: { kind: "register" | "journal" | "instruc
   );
 }
 
+const APP_VERSION = "0.1.0";
+let clientErrorReportingDisabled = false;
+
+/** For tests: re-enable client error reporting after a 404 disabled it. */
+export function resetClientErrorReporting(): void {
+  clientErrorReportingDisabled = false;
+}
+
+function sanitizedRoute(): string {
+  try {
+    const raw = (location.hash || "#/").split("?", 1)[0] ?? "#/";
+    return raw.replace(/(#\/(?:invite|reset)\/)[^/?#]+/i, "$1:token").slice(0, 200);
+  } catch {
+    return "#/";
+  }
+}
+
+/**
+ * Posts only technical render-crash fields to the optional `/api/client-errors` endpoint.
+ * Skips further reports once the endpoint answers 404, and never sends personal data or cookies.
+ */
+export async function reportClientError(payload: { message: string; componentStack: string }): Promise<void> {
+  if (clientErrorReportingDisabled || typeof fetch !== "function") return;
+  try {
+    const res = await fetch("/api/client-errors", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "omit",
+      body: JSON.stringify({
+        message: payload.message.slice(0, 500),
+        componentStack: payload.componentStack.slice(0, 4000),
+        route: sanitizedRoute(),
+        appVersion: APP_VERSION,
+      }),
+    });
+    if (res.status === 404) {
+      clientErrorReportingDisabled = true;
+    }
+  } catch {
+    // Reporting is best-effort and must never cause a secondary failure.
+  }
+}
+
 /** Keeps one broken screen from blanking the whole dashboard. */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { message?: string }> {
   override state: { message?: string } = {};
@@ -368,12 +412,24 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { message?
     return { message: error.message };
   }
 
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    void reportClientError({
+      message: error.message || "Unexpected render error",
+      componentStack: info.componentStack ?? "",
+    });
+  }
+
   override render() {
     if (this.state.message === undefined) return this.props.children;
     return (
       <div className="flex flex-col items-start gap-3">
         <ErrorNote message={`This screen stopped working: ${this.state.message}`} />
-        <Button onClick={() => location.reload()}>Reload</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => this.setState({ message: undefined })}>
+            Try again
+          </Button>
+          <Button onClick={() => location.reload()}>Reload</Button>
+        </div>
       </div>
     );
   }

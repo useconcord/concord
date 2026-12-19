@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { MAX_CSV_BYTES, formatFileSize, readFile } from "./ui";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ErrorBoundary, MAX_CSV_BYTES, formatFileSize, readFile, resetClientErrorReporting } from "./ui";
+
+afterEach(() => {
+  cleanup();
+  resetClientErrorReporting();
+  vi.restoreAllMocks();
+  history.replaceState(null, "", "/");
+});
 
 describe("readFile", () => {
   it("rejects when no file is chosen", async () => {
@@ -27,5 +35,69 @@ describe("readFile", () => {
     expect(formatFileSize(512)).toBe("512 B");
     expect(formatFileSize(2048)).toBe("2.0 KB");
     expect(formatFileSize(11 * 1024 * 1024)).toBe("11.0 MB");
+  });
+});
+
+describe("ErrorBoundary reporting and recovery", () => {
+  it("reports only technical fields to /api/client-errors and recovers on Try again without reloading", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    history.replaceState(null, "", "/#/a/FUND/reconciliation?secret=dropme");
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    let shouldThrow = true;
+    function Flaky() {
+      if (shouldThrow) throw new Error("Render crash");
+      return <div>Recovered view</div>;
+    }
+
+    render(
+      <ErrorBoundary>
+        <Flaky />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText(/This screen stopped working: Render crash/)).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/client-errors");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("omit");
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["appVersion", "componentStack", "message", "route"]);
+    expect(body.message).toBe("Render crash");
+    expect(body.route).toBe("#/a/FUND/reconciliation");
+    expect(String(body.componentStack)).toContain("Flaky");
+
+    shouldThrow = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByText("Recovered view")).toBeInTheDocument();
+  });
+
+  it("skips further error reports after /api/client-errors returns 404", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    function Crasher({ label }: { label: string }): never {
+      throw new Error(label);
+    }
+
+    const first = render(
+      <ErrorBoundary>
+        <Crasher label="first" />
+      </ErrorBoundary>,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(
+      <ErrorBoundary>
+        <Crasher label="second" />
+      </ErrorBoundary>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
