@@ -3403,3 +3403,153 @@ describe("password help on /auth/config", () => {
     expect(await res.json()).toMatchObject({ passwordHelp: text });
   });
 });
+
+describe("request body size limits", () => {
+  const KB = 1024;
+  const MIB = 1024 * 1024;
+  const TOO_LARGE = { error: "That upload is too large." };
+
+  /** Build a valid JSON body of exact byte length using cheap string repetition. */
+  const jsonOfBytes = (targetBytes: number): string => {
+    const prefix = '{"pad":"';
+    const suffix = '"}';
+    const fill = Math.max(0, targetBytes - prefix.length - suffix.length);
+    return `${prefix}${"a".repeat(fill)}${suffix}`;
+  };
+
+  /** Stream a UTF-8 body without a Content-Length header so bodyLimit must count streamed bytes. */
+  const streamWithoutContentLength = (body: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(body);
+    const chunkSize = 64 * KB;
+    let offset = 0;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.byteLength) {
+          controller.close();
+          return;
+        }
+        const next = Math.min(offset + chunkSize, bytes.byteLength);
+        controller.enqueue(bytes.subarray(offset, next));
+        offset = next;
+      },
+    });
+  };
+
+  it("caps /api/auth/* at 16 KB with and without Content-Length", async () => {
+    const h = harness();
+    const over = jsonOfBytes(17 * KB);
+    const under = jsonOfBytes(15 * KB);
+
+    const overWithLength = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overWithLength.status).toBe(413);
+    expect(await overWithLength.json()).toEqual(TOO_LARGE);
+
+    const overStreamed = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: streamWithoutContentLength(over),
+      // @ts-expect-error Node fetch RequestInit requires duplex for ReadableStream bodies
+      duplex: "half",
+    });
+    expect(overStreamed.status).toBe(413);
+    expect(await overStreamed.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).not.toBe(413);
+  });
+
+  it("caps normal routes like /api/assets at 128 KB", async () => {
+    const h = harness();
+    const client = await new Client(h.app).signUp("limits@alpha.test", "Limits Org");
+    const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const over = jsonOfBytes(129 * KB);
+    const under = jsonOfBytes(127 * KB);
+
+    const overRes = await h.app.request("/api/assets", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await overRes.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/assets", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).not.toBe(413);
+  });
+
+  it("caps upload routes like /api/assets/:id/registers at 10 MiB on both sides of the boundary", async () => {
+    const h = harness();
+    const client = await new Client(h.app).signUp("uploads@alpha.test", "Uploads Org");
+    const ws = h.tenants.forOrg(client.orgId);
+    await ws.watchAsset({ network: "testnet", asset: `FUND:${key()}`, fromLedger: 1 });
+    const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+
+    const over = jsonOfBytes(10 * MIB + 1);
+    const under = jsonOfBytes(10 * MIB - 1);
+
+    const overRes = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await overRes.json()).toEqual(TOO_LARGE);
+
+    const overStreamed = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
+      body: streamWithoutContentLength(over),
+      // @ts-expect-error Node fetch RequestInit requires duplex for ReadableStream bodies
+      duplex: "half",
+    });
+    expect(overStreamed.status).toBe(413);
+    expect(await overStreamed.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).toBe(400);
+  });
+});
