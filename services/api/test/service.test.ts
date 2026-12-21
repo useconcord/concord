@@ -2875,6 +2875,7 @@ describe("Concord", () => {
       expect(() => concord.importInstructions("FUND", `ref,type,account,units,issued_at\nI2,freeze,${h1},,${at(19)}\n`)).toThrow(readOnly);
       expect(() => concord.deleteRegister("FUND", 1)).toThrow(readOnly);
       expect(() => concord.deleteJournalEntry("FUND", "J1")).toThrow(readOnly);
+      expect(() => concord.deleteJournal("FUND")).toThrow(readOnly);
       expect(() => concord.deleteInstruction("FUND", "I1")).toThrow(readOnly);
       expect(() => concord.updateAsset("FUND", { name: "Renamed" })).toThrow(readOnly);
       const brk = run.breaks[0]!;
@@ -4169,6 +4170,37 @@ describe("Concord", () => {
       },
     );
     expect(res2).toMatchObject({ entries: 2, added: 1, replaced: 1, removed: 1 });
+  });
+
+  it("lists the journal a page at a time and empties it over the API (#824)", async () => {
+    const client = await new Client(harness().app).signUp("journal_list@example.test", "JournalList", "Ama");
+    const watch = (code: string) =>
+      client.json<{ id: string }>("/api/assets", { body: { network: "testnet", asset: `${code}:${key()}`, fromLedger: 1 } });
+    const { id } = await watch("LIST");
+    const { id: other } = await watch("OTHER");
+    type Page = { total: number; entries: Array<Record<string, unknown>> };
+    const list = (asset: string, query = "") => client.json<Page>(`/api/assets/${asset}/journal${query}`);
+    expect(await list(id)).toEqual({ total: 0, entries: [] });
+
+    const csv = `ref,date,type,from_account,to_account,units\nJ1,${at(3)},issue,,${h1},10\nJ2,${at(4)},transfer,${h1},${h2},2.5\n`;
+    for (const asset of [id, other]) await client.json(`/api/assets/${asset}/journal`, { body: { csv } });
+
+    const newest = { ref: "J2", date: at(4), type: "transfer", from: h1, to: h2, units: "2.5", txHash: null, status: null };
+    expect(await list(id, "?limit=1")).toEqual({ total: 2, entries: [newest] });
+    const rest = await list(id, "?limit=1&before=J2");
+    expect(rest.total).toBe(2);
+    expect(rest.entries.map((e) => e.ref)).toEqual(["J1"]);
+
+    const empty = () => client.json(`/api/assets/${id}/journal`, { method: "DELETE" });
+    expect(await empty()).toEqual({ removed: 2 });
+    expect(await list(id)).toEqual({ total: 0, entries: [] });
+    // Only this asset's journal went, and emptying an empty one records nothing more.
+    expect((await list(other)).total).toBe(2);
+    expect(await empty()).toEqual({ removed: 0 });
+    const log = await client.json<Array<Record<string, unknown>>>(`/api/activity?asset=${id}`);
+    expect(log.filter((r) => r.action === "journal.delete")).toEqual([
+      expect.objectContaining({ subject: "journal", detail: { removed: 2 }, actorLabel: expect.stringContaining("Ama") }),
+    ]);
   });
 
   it("exports a corporate action entitlement table as CSV and refuses unknown or cross-asset actions", async () => {

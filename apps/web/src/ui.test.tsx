@@ -1,6 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ErrorBoundary, MAX_CSV_BYTES, formatFileSize, readFile, resetClientErrorReporting } from "./ui";
+import {
+  Addr,
+  DEFAULT_EXPLORER_URL,
+  ErrorBoundary,
+  ExplorerContext,
+  MAX_CSV_BYTES,
+  NetworkContext,
+  Tx,
+  buildExplorerUrl,
+  formatFileSize,
+  muxedToBaseAccount,
+  readFile,
+  resetClientErrorReporting,
+} from "./ui";
 
 afterEach(() => {
   cleanup();
@@ -35,6 +48,56 @@ describe("readFile", () => {
     expect(formatFileSize(512)).toBe("512 B");
     expect(formatFileSize(2048)).toBe("2.0 KB");
     expect(formatFileSize(11 * 1024 * 1024)).toBe("11.0 MB");
+  });
+});
+
+describe("configurable block explorer and muxed addresses", () => {
+  const BASE_G = "GCXVXNHYK25UEUFIQVKZ7F7TRFAD6SAWPZVGENPM3MEG2CQPJR7JVDYA";
+  const MUXED_M = "MCXVXNHYK25UEUFIQVKZ7F7TRFAD6SAWPZVGENPM3MEG2CQPJR7JUAAAAAAAOW6NCVMT4";
+  const BAD_M = "MCXVXNHYK25UEUFIQVKZ7F7TRFAD6SAWPZVGENPM3MEG2CQPJR7JUAAAAAAAOW6NCVMT5";
+
+  it("decodes valid SEP-23 muxed M addresses to their base G account and rejects invalid ones", () => {
+    expect(muxedToBaseAccount(MUXED_M)).toBe(BASE_G);
+    expect(muxedToBaseAccount(BAD_M)).toBeNull();
+    expect(muxedToBaseAccount("not-an-address")).toBeNull();
+  });
+
+  it("uses stellar.expert by default for G addresses, muxed M addresses, and transactions", () => {
+    expect(buildExplorerUrl(DEFAULT_EXPLORER_URL, "mainnet", "account", BASE_G)).toBe(
+      `https://stellar.expert/explorer/public/account/${BASE_G}`,
+    );
+
+    render(
+      <NetworkContext.Provider value="testnet">
+        <Addr value={MUXED_M} />
+        <Tx hash="abcdef1234567890" />
+      </NetworkContext.Provider>,
+    );
+
+    const links = screen.getAllByRole("link");
+    expect(links[0]).toHaveAttribute("href", `https://stellar.expert/explorer/testnet/account/${BASE_G}`);
+    expect(links[1]).toHaveAttribute("href", "https://stellar.expert/explorer/testnet/tx/abcdef1234567890");
+  });
+
+  it("applies a custom explorer template to every address and tx link and degrades gracefully for invalid M addresses", () => {
+    const custom = "https://scan.example.com/{network}/{kind}/{id}";
+    render(
+      <ExplorerContext.Provider value={custom}>
+        <NetworkContext.Provider value="mainnet">
+          <Addr value={BASE_G} />
+          <Addr value={MUXED_M} />
+          <Addr value={BAD_M} />
+          <Tx hash="deadbeef00112233" />
+        </NetworkContext.Provider>
+      </ExplorerContext.Provider>,
+    );
+
+    const links = screen.getAllByRole("link");
+    // BAD_M degrades gracefully with no link, so only BASE_G, MUXED_M (linked to BASE_G), and Tx render links.
+    expect(links).toHaveLength(3);
+    expect(links[0]).toHaveAttribute("href", `https://scan.example.com/public/account/${BASE_G}`);
+    expect(links[1]).toHaveAttribute("href", `https://scan.example.com/public/account/${BASE_G}`);
+    expect(links[2]).toHaveAttribute("href", "https://scan.example.com/public/tx/deadbeef00112233");
   });
 });
 

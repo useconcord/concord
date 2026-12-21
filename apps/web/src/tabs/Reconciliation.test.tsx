@@ -47,18 +47,6 @@ function summary(id: number, registerId: number): RunSummary {
     createdAt: "2026-03-05T10:00:00.000Z",
     status: "clean",
     openBreaks: 0,
-  };
-}
-
-function run(id: number, registerId: number): Run {
-  return {
-    ...summary(id, registerId),
-    registerId,
-    registerSha256: `sha-${registerId}`,
-    chainLedger: 200,
-    chainBehind: false,
-    warnings: [],
-    status: "clean",
     summary: {
       chainSupply: "10000000",
       registerTotal: "10000000",
@@ -71,6 +59,18 @@ function run(id: number, registerId: number): Run {
       matchedLines: 3,
       breakCount: 0,
     },
+  };
+}
+
+function run(id: number, registerId: number): Run {
+  return {
+    ...summary(id, registerId),
+    registerId,
+    registerSha256: `sha-${registerId}`,
+    chainLedger: 200,
+    chainBehind: false,
+    warnings: [],
+    status: "clean",
     lines: [],
     movement: null,
     breaks: [],

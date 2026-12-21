@@ -1,23 +1,17 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Me } from "./api";
+import { isMessageKey, t } from "./messages";
 import { useSession } from "./session";
+import { buildDocumentTitle, useDocumentTitle } from "./title";
 import { Button, ErrorNote, Field, LinkButton, Notice, Skeleton, inputClass, useAction, useLoad } from "./ui";
 
 const PASSWORD_MIN = 10;
 
-/** What the server reports back in the address bar when Google sign-in does not go through. */
-const GOOGLE_ERRORS: Record<string, string> = {
-  google_exists: "An account with this email already exists. Sign in with its password, then connect Google under Settings.",
-  google_unverified: "Google has not verified that email address, so it cannot be used to sign in.",
-  google_cancelled: "Google sign-in was cancelled.",
-  google_failed: "Google sign-in did not complete. Try again.",
-  google_mismatch: "Connect the Google account that uses the same email address as your Concord account.",
-  google_invalid_email: "Google did not provide a valid email address. Check the account and try again.",
-  signup_code: "New workspaces need a valid sign-up code from the operator of this server.",
-};
-
+/** Explains the code the server puts in the address bar when Google sign-in does not go through. */
 export function googleError(code: string | undefined): string | undefined {
-  return code ? (GOOGLE_ERRORS[code] ?? GOOGLE_ERRORS.google_failed) : undefined;
+  if (!code) return undefined;
+  const key = `google.${code}`;
+  return t(isMessageKey(key) ? key : "google.google_failed");
 }
 
 export function EphemeralNotice() {
@@ -32,6 +26,7 @@ export function EphemeralNotice() {
 }
 
 function Frame({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+  useDocumentTitle(buildDocumentTitle({ page: title }));
   return (
     <div className="mx-auto grid min-h-[100dvh] max-w-[1080px] grid-cols-1 content-start gap-x-16 gap-y-12 px-4 py-10 md:grid-cols-[minmax(0,380px)_1fr] md:py-20">
       <main id="main" className="flex flex-col gap-6">

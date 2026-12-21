@@ -63,6 +63,7 @@ const summary = (id: number): RunSummary => ({
   createdAt: "2026-03-01T00:00:05.000Z",
   status: "clean",
   openBreaks: 0,
+  summary: run(id, "").summary,
 });
 
 const SHA_OLD = "a".repeat(64);

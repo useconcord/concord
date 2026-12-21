@@ -121,6 +121,7 @@ const summary = (run: Run): RunSummary => ({
   createdAt: run.createdAt,
   status: run.status,
   openBreaks: run.openBreaks,
+  summary: run.summary,
 });
 
 const registerFile = (over: Partial<RegisterFile> = {}): RegisterFile => ({
@@ -272,6 +273,13 @@ describe("Reconciliation tab states", () => {
       expect(within(positions).getByText("H-4")).toBeInTheDocument();
       expect(within(positions).queryByText("H-1")).not.toBeInTheDocument();
       expect(within(positions).getByLabelText("Only unmatched")).toBeChecked();
+    });
+
+    it("ages a break to the as-of time of the run on screen, not to today", async () => {
+      mock = mockApi(routes(brokenRun({ breaks: [{ ...quantityBreak, firstSeen: "2026-03-27T17:00:00.000Z" }] })));
+      mount();
+      expect(await screen.findByText("2026-03-27")).toBeInTheDocument();
+      expect(screen.getByText("4d")).toBeInTheDocument();
     });
 
     it("shows every position once 'Only unmatched' is switched off", async () => {

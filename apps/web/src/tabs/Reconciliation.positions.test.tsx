@@ -83,7 +83,7 @@ async function mount(lines: RunLine[]) {
   const current = run(lines);
   mock = mockApi({
     [`GET /assets/${ASSET}/reconciliations`]: [
-      { id: 1, asOf: current.asOf, createdAt: current.createdAt, status: current.status, openBreaks: 0 },
+      { id: 1, asOf: current.asOf, createdAt: current.createdAt, status: current.status, openBreaks: 0, summary: current.summary },
     ],
     [`GET /assets/${ASSET}/registers`]: [],
     "GET /reconciliations/1": current,

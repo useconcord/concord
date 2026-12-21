@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UNAUTHORIZED, api, showOrg, type AuthConfig, type Me, type Network } from "./api";
 
 interface Session {
@@ -14,6 +14,22 @@ interface Session {
 
 const SessionContext = createContext<Session | null>(null);
 const NETWORK_KEY = "concord.network";
+
+/**
+ * What one tab tells the others, which share its session cookie. It says only that something
+ * happened: a tab that needs to know who is signed in, or where, asks the server.
+ */
+const CHANNEL = "concord-session";
+type SessionNews = "signout" | "switch-org";
+
+/** Missing in some browsers, and refused in some private windows. Tabs are then on their own. */
+function openChannel(): BroadcastChannel | undefined {
+  try {
+    return typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(CHANNEL);
+  } catch {
+    return undefined;
+  }
+}
 
 export function useSession(): Session {
   const session = useContext(SessionContext);
@@ -43,16 +59,55 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   const [error, setError] = useState<string>();
   const [network, pick] = useState<Network | undefined>(storedNetwork);
 
-  const adopt = useCallback(async (next?: Me | null) => {
-    if (next !== undefined) {
-      showOrg(next?.org.id);
-      setMe(next);
-      return;
-    }
-    const fresh = (await api<{ me: Me | null }>("/auth/session")).me;
-    showOrg(fresh?.org.id);
-    setMe(fresh);
+  /** What this tab shows now, for code that runs outside a render. Undefined until the session is known. */
+  const shown = useRef<Me | null>(undefined);
+  /** Counts changes, so an answer that was overtaken while it travelled is dropped. */
+  const turn = useRef(0);
+  const channel = useRef<BroadcastChannel>(undefined);
+
+  /** Changes this tab only. Everything that reacts to another tab uses this, so news is never sent back. */
+  const show = useCallback((next: Me | null) => {
+    turn.current++;
+    shown.current = next;
+    showOrg(next?.org.id);
+    setMe(next);
   }, []);
+
+  const refresh = useCallback(async () => {
+    const mine = ++turn.current;
+    const fresh = (await api<{ me: Me | null }>("/auth/session")).me;
+    // Without this, an answer from just before a sign-out would sign the tab back in.
+    if (mine === turn.current) show(fresh);
+  }, [show]);
+
+  const adopt = useCallback(
+    async (next?: Me | null) => {
+      const before = shown.current;
+      if (next === undefined) await refresh();
+      else show(next);
+      const now = shown.current;
+      if (before && !now) channel.current?.postMessage("signout" satisfies SessionNews);
+      else if (before && now && before.org.id !== now.org.id)
+        channel.current?.postMessage("switch-org" satisfies SessionNews);
+    },
+    [refresh, show],
+  );
+
+  useEffect(() => {
+    const opened = openChannel();
+    if (!opened) return;
+    channel.current = opened;
+    opened.onmessage = (e: MessageEvent<unknown>) => {
+      if (e.data === "signout") show(null);
+      // A tab on the sign-in page stays there: someone may be typing in it.
+      // When the server cannot be asked, the tab keeps its view and the workspace guard refuses its writes.
+      else if (e.data === "switch-org" && shown.current !== null) refresh().catch(() => undefined);
+    };
+    return () => {
+      channel.current = undefined;
+      opened.close();
+    };
+  }, [refresh, show]);
 
   useEffect(() => {
     // Earlier builds kept a shared token and a free-text signer here; neither is used now.
@@ -69,13 +124,10 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   }, [adopt]);
 
   useEffect(() => {
-    const on = () => {
-      showOrg(undefined);
-      setMe(null);
-    };
+    const on = () => show(null);
     addEventListener(UNAUTHORIZED, on);
     return () => removeEventListener(UNAUTHORIZED, on);
-  }, []);
+  }, [show]);
 
   const setNetwork = useCallback((next: Network) => {
     pick(next);
@@ -88,9 +140,8 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
 
   const signOut = useCallback(async () => {
     await api("/auth/signout", { method: "POST" }).catch(() => undefined);
-    showOrg(undefined);
-    setMe(null);
-  }, []);
+    await adopt(null);
+  }, [adopt]);
 
   const value = useMemo<Session | null>(() => {
     if (!config || me === undefined) return null;

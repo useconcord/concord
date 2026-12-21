@@ -87,6 +87,10 @@ register** toggle. The figures at the top are the result, units on chain and on 
 difference, positions matched, and open breaks. Below them:
 
 - **Breaks** is the list described under [Reading and signing off breaks](#reading-and-signing-off-breaks).
+- **Trends** draws three figures across the last 200 runs, in order of their as-of time: open breaks, supply
+  difference (chain less register) and units on chain. Point at a line to read one run, or use **Show
+  table** for every value. Open breaks counts what is still open now, so a run's count falls as its
+  breaks are signed off.
 - **Positions** lists a row per address with the register holders, chain units, register units, the
   difference and both statuses. **Only unmatched** hides the rows that agree. The register file's
   SHA-256 is printed under the table so a reviewer can tie the run to an exact file.
@@ -159,6 +163,9 @@ One break list serves positions, movements, corporate actions and controls (`app
 Each row is a break type (`Quantity mismatch`, `Not on register`, `Status mismatch`, `Supply mismatch`,
 `Incomplete history`, `Unrecorded movement`, and so on), its subject (an address, a reference, holder
 ids or the whole asset), the two figures and their difference, when it was first seen, and its status.
+For reconciliation breaks, the first-seen date carries an age such as `4d`: whole UTC days up to the
+run's as-of time, not today. It is tinted from 3 days and again from 7. Choose the **First seen**
+heading to sort by age, oldest first; choose it again to reverse.
 
 Choose **Review** to open the sign-off panel. A note is required to acknowledge or resolve: it is what
 an auditor reads beside the sign-off. The buttons are:

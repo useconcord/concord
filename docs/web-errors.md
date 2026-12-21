@@ -63,9 +63,24 @@ with the session's workspace:
   `Sec-Fetch-Site`) without the header. 409, "This browser tab is missing its workspace context.
   Reload it."
 
+An open tab normally follows a switch by itself (see below), so the first of these is left for a
+browser without `BroadcastChannel` and for the moment before the news arrives.
+
 Nothing is changed in either case. The dashboard shows the message inline; reloading the tab loads
 the current workspace and sends the right header. Other 409s come from sign-up and account
 linking, when an email or Google account is already taken.
+
+## Other tabs: `concord-session`
+
+Tabs of one browser share the session cookie, so a sign-out or a workspace switch in one changes all
+of them. `SessionProvider` (`session.tsx`) tells the others over `BroadcastChannel("concord-session")`:
+
+- `signout`: every other tab shows sign-in at once. Also sent when the workspace or account is deleted.
+- `switch-org`: every other signed-in tab asks `/auth/session` and shows the workspace it names.
+
+A message carries no names or ids, and a tab never sends one in answer to another. An expired session
+is not announced: each tab finds out from its own next 401. Without `BroadcastChannel` nothing is
+sent, and the 401 event and the stale-tab guard above still apply.
 
 ## 429 and `retry-after`
 

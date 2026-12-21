@@ -1,7 +1,8 @@
 import { WarningList } from "../WarningList";
 import { useState } from "react";
 import { api, type Action, type AssetSummary } from "../api";
-import { BreakTable } from "../breaks";
+import { BreakTable, MissingBreakNotice } from "../breaks";
+import { useRouteQuery } from "../route";
 import {
   Addr,
   Button,
@@ -667,10 +668,18 @@ function Detail({
               },
             ]}
           />
-          {res.breaks.length > 0 && (
+          {res.breaks.length > 0 ? (
             <Section title="Breaks">
-              <BreakTable assetId={asset.id} breaks={res.breaks} onChange={onChange} />
+              <BreakTable
+                key={action.id}
+                assetId={asset.id}
+                breaks={res.breaks}
+                link={{ action: String(action.id) }}
+                onChange={onChange}
+              />
             </Section>
+          ) : (
+            <MissingBreakNotice breaks={[]} link={{ action: String(action.id) }} />
           )}
           <Section
             title="Entitlements"
@@ -742,18 +751,30 @@ export function Actions({
   onChange: () => void;
 }) {
   const list = useLoad(() => api<Action[]>(`/assets/${asset.id}/actions`), [asset.id]);
-  const [selected, setSelected] = useState<number | undefined>();
+  const [query, setQuery] = useRouteQuery();
+  const selected = query.get("action");
   const [creating, setCreating] = useState(false);
+  // An action just saved is in the address before the reloaded list has it; that is not a bad link.
+  const [saved, setSaved] = useState<string>();
+  // The break stays only while its action does, and one from a link to a missing action never opens here.
+  const select = (id: number) => {
+    const same = id === current?.id && (!selected || selected === String(id));
+    setQuery({ action: String(id), ...(same ? {} : { break: undefined }) });
+  };
   const refresh = (id?: number) => {
-    if (id) setSelected(id);
+    if (id) {
+      setSaved(String(id));
+      select(id);
+    }
     setCreating(false);
     list.reload();
     onChange();
   };
+  const actions = list.data ?? [];
+  const linked = actions.find((a) => String(a.id) === selected);
+  const current = linked ?? actions[0];
   if (list.loading && !list.data) return <Skeleton rows={6} />;
   if (list.error) return <ErrorNote message={list.error} />;
-  const actions = list.data ?? [];
-  const current = actions.find((a) => a.id === selected) ?? actions[0];
   return (
     <div className="flex flex-col gap-8">
       <div className="flex items-center justify-between gap-3">
@@ -771,6 +792,12 @@ export function Actions({
           Record a dividend, split or redemption to take a record-date snapshot and reconcile its execution.
         </Empty>
       )}
+      {selected && !linked && selected !== saved && (
+        <Notice>
+          The corporate action this link points to was not found.
+          {current ? " The first one in the list is shown instead." : ""}
+        </Notice>
+      )}
       {actions.length > 0 && (
         <TableWrap>
           <table className="tbl">
@@ -787,11 +814,11 @@ export function Actions({
               {actions.map((a) => (
                 <tr
                   key={a.id}
-                  onClick={() => setSelected(a.id)}
+                  onClick={() => select(a.id)}
                   className={`cursor-pointer ${a.id === current?.id ? "bg-sunken" : "hover:bg-sunken"}`}
                 >
                   <td>
-                    <button type="button" className="text-left font-medium" onClick={() => setSelected(a.id)}>
+                    <button type="button" className="text-left font-medium" onClick={() => select(a.id)}>
                       {a.label}
                     </button>
                   </td>
@@ -814,7 +841,7 @@ export function Actions({
           action={current}
           onChange={() => refresh(current.id)}
           onDeleted={() => {
-            setSelected(undefined);
+            setQuery({ action: undefined, break: undefined });
             refresh();
           }}
         />

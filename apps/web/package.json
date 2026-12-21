@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "e2e": "playwright test e2e/smoke.spec.ts e2e/golden-path.spec.ts e2e/mobile-layout.spec.ts",
+    "e2e": "playwright test e2e/smoke.spec.ts e2e/golden-path.spec.ts e2e/invite.spec.ts e2e/mobile-layout.spec.ts",
     "test:a11y": "playwright test e2e/a11y.spec.ts",
     "test": "vitest run"
   },

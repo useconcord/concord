@@ -56,6 +56,15 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- The Reconciliation tab lists the loaded journal entries with their matched status, deletes one or
+  all of them, and says how many entries the last import overwrote. The API gains
+  `GET /api/assets/:id/journal` and `DELETE /api/assets/:id/journal` (#824).
+- Links to a finding (#798): the dashboard keeps the selected reconciliation run, corporate action,
+  expanded break and position filters in the address, so a copied link reopens the same view. Back
+  leaves the view instead of stepping through selections. See
+  [`docs/web-routes.md`](./docs/web-routes.md#linking-to-a-run-an-action-or-a-break).
+- Reconciliation breaks show their age in days beside the first-seen date, counted to the run's as-of
+  time and tinted from 3 and 7 days, and the list can be sorted by age (#794).
 - A guide to reviewing and signing off breaks, [`docs/reviewing-breaks.md`](./docs/reviewing-breaks.md):
   what each break type means, its usual causes and what to do first, and which status to choose.
   The sign-off panel on the dashboard now links to it.
@@ -64,11 +73,15 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   and publishes a GitHub Release with the dashboard archive, a `SHA256SUMS` file and notes grouped by
   Conventional Commit type. `scripts/release.mts` holds the checks and the notes; see "Verifying a release" in
   `SECURITY.md`.
+- Trends on the Reconciliation tab (#833): open breaks, supply difference and units on chain across
+  an asset's runs, each with a text description and a table of its values.
 - Archive a generated audit pack (#580): `POST /api/assets/:id/audit-packs` stores the pack's
   exact JSON bytes (compressed) with its digest, period, author and time;
   `GET /api/assets/:id/audit-packs` lists them and `GET /api/assets/:id/audit-packs/:packId`
   downloads the bytes unchanged. Archived packs are never updated. Schema: `ORG_MIGRATIONS`
   entry 17 adds the `audit_packs` table.
+- Signing out or switching workspace in one browser tab now updates the other open tabs at once (#831),
+  instead of leaving them on old data until their next request failed.
 - A workspace activity log (#579): watching, unwatching and rebuilding an asset, register,
   journal and instruction imports and deletions, corporate action creation and voiding, sign-offs
   and break assignments each append a row with who did it and when. Read it with

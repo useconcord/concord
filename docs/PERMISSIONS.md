@@ -54,8 +54,10 @@ Audit-recorded actions write an entry to the workspace `activity` log (`logActiv
 | `POST /api/assets/:id/registers` | Import a register CSV | Yes | Yes | Yes (`register.import`) |
 | `POST /api/assets/:id/registers/preview` | Preview register CSV | Yes | Yes | No |
 | `DELETE /api/assets/:id/registers/:registerId` | Delete an imported register | Yes | Yes | Yes (`register.delete`) |
+| `GET /api/assets/:id/journal` | List journal entries | Yes | Yes | No |
 | `POST /api/assets/:id/journal` | Import journal CSV | Yes | Yes | Yes (`journal.import`) |
 | `POST /api/assets/:id/journal/preview` | Preview journal CSV | Yes | Yes | No |
+| `DELETE /api/assets/:id/journal` | Delete every journal entry | Yes | Yes | Yes (`journal.delete`) |
 | `DELETE /api/assets/:id/journal/:entryRef` | Delete a journal entry | Yes | Yes | Yes (`journal.delete`) |
 | `POST /api/assets/:id/instructions` | Import instructions CSV | Yes | Yes | Yes (`instructions.import`) |
 | `POST /api/assets/:id/instructions/preview` | Preview instructions CSV | Yes | Yes | No |

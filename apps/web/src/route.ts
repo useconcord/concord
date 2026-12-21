@@ -46,3 +46,32 @@ export function useRoute(): Route {
   }, []);
   return parseRoute(hash);
 }
+
+/**
+ * The query of the current address, and a way to change it. What a view has selected lives here, so
+ * the address can be copied into a ticket and reopened.
+ *
+ * A change replaces the history entry instead of adding one: Back leaves the view rather than
+ * stepping through every selection made in it. An empty or undefined value removes its key.
+ */
+export function useRouteQuery(): [URLSearchParams, (changes: Record<string, string | undefined>) => void] {
+  const { page, assetId, tab, query } = useRoute();
+  const change = (changes: Record<string, string | undefined>) => {
+    const now = parseRoute(location.hash);
+    // A slow request can finish after the person has moved on; it must not write to another page's address.
+    if (now.page !== page || now.assetId !== assetId || now.tab !== tab) return;
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) now.query.set(key, value);
+      else now.query.delete(key);
+    }
+    const path = location.hash.replace(/^#/, "").split("?")[0] || "/";
+    // A colon is legal in a fragment, and break keys read better with it left alone.
+    const search = now.query.toString().replace(/%3A/g, ":");
+    const next = `#${path}${search ? `?${search}` : ""}`;
+    if (next === location.hash) return;
+    history.replaceState(history.state, "", next);
+    // replaceState is silent, so tell everything that reads the route.
+    dispatchEvent(new HashChangeEvent("hashchange"));
+  };
+  return [query, change];
+}

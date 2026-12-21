@@ -46,6 +46,7 @@ value.
 | `CONCORD_GOOGLE_CLIENT_SECRET` | Unset (Google sign-in off) | That client's secret | Only one of the pair is set |
 | `CONCORD_GOOGLE_CLIENT_SECRET_FILE` | Unset | Path to a file holding the client secret (Docker or Kubernetes secret mount); one trailing newline is dropped | Set together with `CONCORD_GOOGLE_CLIENT_SECRET`, empty, or the file cannot be read |
 | `CONCORD_DEFAULT_NETWORK` | `mainnet` | `mainnet` or `testnet` | Anything else, including an empty value |
+| `CONCORD_EXPLORER_URL` | `https://stellar.expert/explorer/{network}/{kind}/{id}` | An `http`/`https` URL template containing `{id}` (and optionally `{network}` and `{kind}`) | Not an `http`/`https` URL after placeholder substitution, or missing `{id}` |
 | `CONCORD_MAINNET_RPC_URLS` | Three free public endpoints (below) | Comma-separated `http`/`https` URLs | Any entry is not an `http`/`https` URL |
 | `CONCORD_TESTNET_RPC_URLS` | `https://soroban-testnet.stellar.org` | As above | As above |
 | `CONCORD_MAINNET_HORIZON_URLS` | `https://horizon.stellar.org` | As above | As above |

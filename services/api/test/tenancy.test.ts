@@ -4,17 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync as readFixture } from "node:fs";
 import { Address, Asset, StrKey, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { Auth } from "../src/auth.js";
+import { Auth, Conflict, Forbidden, Rejected, Unauthorized } from "../src/auth.js";
 import { runCli } from "../src/cli.js";
 import { StellarSource, ChainError } from "../src/chain.js";
-import { Concord } from "../src/concord.js";
+import { Concord, Invalid, NotFound } from "../src/concord.js";
 import { loadConfig } from "../src/config.js";
 import { Db } from "../src/db.js";
 import { createServerApp, openRuntime } from "../src/main.js";
 import { CONTROL_MIGRATIONS, ORG_MIGRATIONS } from "../src/schema.js";
+import { TooMany } from "../src/security.js";
 import { Tenants, fileStore, memoryStore, type OrgStore } from "../src/tenants.js";
 import {
   Client,
@@ -190,6 +192,8 @@ function probes(s: Seeded): Record<string, Probe> {
     "POST /api/assets/:id/instructions": p("POST", `/api/assets/${id}/instructions`, {
       csv: "ref,type,account,issued_at\n",
     }),
+    "GET /api/assets/:id/journal": p("GET", `/api/assets/${id}/journal`),
+    "DELETE /api/assets/:id/journal": p("DELETE", `/api/assets/${id}/journal`),
     "DELETE /api/assets/:id/journal/:entryRef": p("DELETE", `/api/assets/${id}/journal/J-ALPHA`),
     "DELETE /api/assets/:id/instructions/:instructionRef": p("DELETE", `/api/assets/${id}/instructions/I-ALPHA`),
     "GET /api/assets/:id/reconciliations": p("GET", `/api/assets/${id}/reconciliations`),
@@ -227,6 +231,67 @@ function probes(s: Seeded): Record<string, Probe> {
     "GET /api/assets/:id/export": p("GET", `/api/assets/${id}/export`),
   };
 }
+
+/** The least role each workspace route needs, under the same names as probes(). */
+const ROLES: Record<string, "owner" | "member"> = {
+  "GET /api/org/members": "member",
+  "POST /api/org/invites": "owner",
+  "DELETE /api/org/invites/:inviteId": "owner",
+  "PATCH /api/org/members/:userId": "owner",
+  // Removing someone else; a member may still remove themselves, which is leaving.
+  "DELETE /api/org/members/:userId": "owner",
+  "PATCH /api/org": "owner",
+  "DELETE /api/org": "owner",
+  "GET /api/org/webhook": "owner",
+  "GET /api/org/settings": "member",
+  "PATCH /api/org/settings": "owner",
+  "PUT /api/org/webhook": "owner",
+  "GET /api/overview": "member",
+  "GET /api/lookup": "member",
+  "POST /api/assets": "member",
+  "GET /api/assets/:id": "member",
+  "PATCH /api/assets/:id": "member",
+  "DELETE /api/assets/:id": "owner",
+  "GET /api/assets/:id/audit-packs": "member",
+  "POST /api/assets/:id/audit-packs": "member",
+  "GET /api/assets/:id/audit-packs/:packId": "member",
+  "GET /api/activity": "member",
+  "POST /api/assets/:id/archive": "owner",
+  "POST /api/assets/:id/unarchive": "owner",
+  "POST /api/assets/:id/sync": "member",
+  "POST /api/assets/:id/rebuild": "member",
+  "GET /api/assets/:id/holdings": "member",
+  "GET /api/assets/:id/events": "member",
+  "GET /api/templates/:kind": "member",
+  "GET /api/assets/:id/registers": "member",
+  "POST /api/assets/:id/registers": "member",
+  "DELETE /api/assets/:id/registers/:registerId": "member",
+  "POST /api/assets/:id/registers/preview": "member",
+  "POST /api/assets/:id/journal/preview": "member",
+  "POST /api/assets/:id/instructions/preview": "member",
+  "GET /api/assets/:id/journal": "member",
+  "POST /api/assets/:id/journal": "member",
+  "DELETE /api/assets/:id/journal": "member",
+  "POST /api/assets/:id/instructions": "member",
+  "DELETE /api/assets/:id/journal/:entryRef": "member",
+  "DELETE /api/assets/:id/instructions/:instructionRef": "member",
+  "GET /api/assets/:id/reconciliations": "member",
+  "POST /api/assets/:id/reconciliations": "member",
+  "GET /api/reconciliations/:id": "member",
+  "GET /api/reconciliations/:id/report": "member",
+  "GET /api/assets/:id/actions": "member",
+  "POST /api/assets/:id/actions": "member",
+  "GET /api/actions/:id": "member",
+  "DELETE /api/actions/:id": "member",
+  "POST /api/actions/:id/reconcile": "member",
+  "POST /api/actions/:id/void": "member",
+  "GET /api/assets/:id/controls": "member",
+  "PUT /api/assets/:id/notes": "member",
+  "GET /api/assets/:id/notes/history": "member",
+  "PUT /api/assets/:id/notes/assignee": "member",
+  "GET /api/assets/:id/breaks": "member",
+  "GET /api/assets/:id/export": "member",
+};
 
 /** Routes that answer without a session, by design. */
 const PUBLIC = new Set([
@@ -299,6 +364,42 @@ describe("workspace isolation", () => {
         ...(probe.body === undefined ? {} : { body: probe.body }),
       });
       expect(res.status, name).toBe(401);
+    }
+  });
+
+  it("holds every workspace route to its documented role (#768)", async () => {
+    const s = await seed();
+    const table = probes(s);
+    const routes = workspaceRoutes(s.h);
+    // A route added without a role here fails the suite, so nobody opens one to members unawares.
+    expect(routes.filter((r) => !ROLES[r])).toEqual([]);
+    expect(Object.keys(ROLES).filter((r) => !routes.includes(r))).toEqual([]);
+
+    const invite = await s.a.json<{ link: string }>("/api/org/invites", {
+      body: { email: "mia@alpha.test", role: "member" },
+    });
+    const member = new Client(s.h.app);
+    const joined = await member.json<{ org: { id: string }; role: string }>("/api/auth/invites/accept", {
+      body: { token: invite.link.split("/invite/")[1]!, name: "Mia Member", password: "correct horse battery" },
+    });
+    expect(joined).toMatchObject({ org: { id: s.a.orgId }, role: "member" });
+
+    // Reads and writes first, then a member's deletes, then owner-only routes, so a probe that
+    // removes something cannot take it from under a later one.
+    const rank = (name: string) => (ROLES[name] === "owner" ? 2 : name.startsWith("DELETE ") ? 1 : 0);
+    for (const name of routes.sort((x, y) => rank(x) - rank(y))) {
+      const probe = table[name]!;
+      const res = await member.call(probe.path, {
+        method: probe.method,
+        ...(probe.body === undefined ? {} : { body: probe.body }),
+      });
+      if (ROLES[name] === "owner") {
+        expect(res.status, name).toBe(403);
+        // Refused for the role, not by the same-origin check, which also answers 403.
+        expect(await res.json(), name).toEqual({ error: "Only a workspace owner can do that." });
+      } else {
+        expect([401, 403], `${name} turned a member away`).not.toContain(res.status);
+      }
     }
   });
 
@@ -3402,6 +3503,233 @@ describe("password help on /auth/config", () => {
     const res = await h.app.request("/api/auth/config");
     expect(res.headers.get("content-type")).toMatch(/application\/json/);
     expect(await res.json()).toMatchObject({ passwordHelp: text });
+  });
+});
+
+describe("the error handler", () => {
+  /** Throws `err` from a route outside /api, where the workspace catch-all would answer first. */
+  async function boom(kind: string, err: Error) {
+    const h = harness();
+    h.app.get(`/__boom/${kind}`, () => {
+      throw err;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await h.app.request(`/__boom/${kind}`);
+      return { res, body: await res.text(), logged: [...log.mock.calls] };
+    } finally {
+      log.mockRestore();
+    }
+  }
+
+  it.each([
+    { kind: "NotFound", err: new NotFound("No such asset."), status: 404 },
+    { kind: "Invalid", err: new Invalid("That date is not valid."), status: 400 },
+    { kind: "Rejected", err: new Rejected("That cannot be done."), status: 400 },
+    { kind: "Unauthorized", err: new Unauthorized("Sign in first."), status: 401 },
+    { kind: "Forbidden", err: new Forbidden("Owners only."), status: 403 },
+    { kind: "Conflict", err: new Conflict("Already taken."), status: 409 },
+    { kind: "ChainError", err: new ChainError("The ledger did not answer.", "unavailable"), status: 502 },
+    { kind: "TooMany", err: new TooMany(5), status: 429, retryAfter: "5" },
+  ])("answers $kind with $status and its message (#767)", async ({ kind, err, status, retryAfter }) => {
+    const { res, body, logged } = await boom(kind, err);
+    expect(res.status).toBe(status);
+    expect(JSON.parse(body)).toEqual({ error: err.message });
+    expect(res.headers.get("retry-after")).toBe(retryAfter ?? null);
+    expect(logged).toEqual([]);
+  });
+
+  it("passes an HTTPException through with its own status (#767)", async () => {
+    const { res, body, logged } = await boom("HTTPException", new HTTPException(418, { message: "teapot" }));
+    expect(res.status).toBe(418);
+    expect(body).toBe("teapot");
+    expect(logged).toEqual([]);
+  });
+
+  it("answers any other error with a 500 that hides the details and logs them (#767)", async () => {
+    const err = new Error("db path /data/x");
+    const { res, body, logged } = await boom("Error", err);
+    expect(res.status).toBe(500);
+    // The whole body, so nothing from the error can ride along in another field.
+    expect(JSON.parse(body)).toEqual({ error: "Something went wrong on the server." });
+    expect(logged).toEqual([[err]]);
+  });
+});
+
+describe("request body size limits", () => {
+  const KB = 1024;
+  const MIB = 1024 * 1024;
+  const TOO_LARGE = { error: "That upload is too large." };
+
+  /** Build a valid JSON body of exact byte length using cheap string repetition. */
+  const jsonOfBytes = (targetBytes: number): string => {
+    const prefix = '{"pad":"';
+    const suffix = '"}';
+    const fill = Math.max(0, targetBytes - prefix.length - suffix.length);
+    return `${prefix}${"a".repeat(fill)}${suffix}`;
+  };
+
+  /** Stream a UTF-8 body without a Content-Length header so bodyLimit must count streamed bytes. */
+  const streamWithoutContentLength = (body: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(body);
+    const chunkSize = 64 * KB;
+    let offset = 0;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.byteLength) {
+          controller.close();
+          return;
+        }
+        const next = Math.min(offset + chunkSize, bytes.byteLength);
+        controller.enqueue(bytes.subarray(offset, next));
+        offset = next;
+      },
+    });
+  };
+
+  it("caps /api/auth/* at 16 KB with and without Content-Length", async () => {
+    const h = harness();
+    const over = jsonOfBytes(17 * KB);
+    const under = jsonOfBytes(15 * KB);
+
+    const overWithLength = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overWithLength.status).toBe(413);
+    expect(await overWithLength.json()).toEqual(TOO_LARGE);
+
+    const overStreamed = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: streamWithoutContentLength(over),
+      // @ts-expect-error Node fetch RequestInit requires duplex for ReadableStream bodies
+      duplex: "half",
+    });
+    expect(overStreamed.status).toBe(413);
+    expect(await overStreamed.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).not.toBe(413);
+  });
+
+  it("caps normal routes like /api/assets at 128 KB", async () => {
+    const h = harness();
+    const client = await new Client(h.app).signUp("limits@alpha.test", "Limits Org");
+    const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const over = jsonOfBytes(129 * KB);
+    const under = jsonOfBytes(127 * KB);
+
+    const overRes = await h.app.request("/api/assets", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await overRes.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/assets", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).not.toBe(413);
+  });
+
+  it("caps upload routes like /api/assets/:id/registers at 10 MiB on both sides of the boundary", async () => {
+    const h = harness();
+    const client = await new Client(h.app).signUp("uploads@alpha.test", "Uploads Org");
+    const ws = h.tenants.forOrg(client.orgId);
+    await ws.watchAsset({ network: "testnet", asset: `FUND:${key()}`, fromLedger: 1 });
+    const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+
+    const over = jsonOfBytes(10 * MIB + 1);
+    const under = jsonOfBytes(10 * MIB - 1);
+
+    const overRes = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await overRes.json()).toEqual(TOO_LARGE);
+
+    const overStreamed = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
+      body: streamWithoutContentLength(over),
+      // @ts-expect-error Node fetch RequestInit requires duplex for ReadableStream bodies
+      duplex: "half",
+    });
+    expect(overStreamed.status).toBe(413);
+    expect(await overStreamed.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).toBe(400);
+  });
+});
+
+describe("block explorer URL on /auth/config", () => {
+  it("defaults to stellar.expert and exposes a configured custom template", async () => {
+    const def = harness();
+    expect(await (await def.app.request("/api/auth/config")).json()).toMatchObject({
+      explorerUrl: "https://stellar.expert/explorer/{network}/{kind}/{id}",
+    });
+
+    const custom = "https://explorer.example.com/{network}/{kind}/{id}";
+    const h = harness({ explorerUrl: custom });
+    expect(await (await h.app.request("/api/auth/config")).json()).toMatchObject({
+      explorerUrl: custom,
+    });
+  });
+
+  it("validates CONCORD_EXPLORER_URL in loadConfig", () => {
+    const cfg = loadConfig({ CONCORD_EXPLORER_URL: "https://scan.example.com/{network}/{kind}/{id}" }, () => {});
+    expect(cfg.explorerUrl).toBe("https://scan.example.com/{network}/{kind}/{id}");
+
+    expect(() => loadConfig({ CONCORD_EXPLORER_URL: "https://scan.example.com/no-placeholder" }, () => {})).toThrow(
+      /CONCORD_EXPLORER_URL/,
+    );
+    expect(() => loadConfig({ CONCORD_EXPLORER_URL: "javascript:alert('{id}')" }, () => {})).toThrow(
+      /CONCORD_EXPLORER_URL/,
+    );
   });
 });
 

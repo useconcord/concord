@@ -24,6 +24,17 @@ in it. [`docs/deploy/render.md`](./docs/deploy/render.md) covers rebuilding the 
 What it does, what it flags, why now and who it is for: [`docs/overview.md`](./docs/overview.md).
 What it deliberately does not do: [`docs/limits.md`](./docs/limits.md); opening balances and per-holder cutoffs: [`docs/baselines.md`](./docs/baselines.md); measured scale limits up to 1M events: [`docs/capacity.md`](./docs/capacity.md).
 
+## What it looks like
+
+A practice fund on Stellar testnet, checked against invented books that disagree with it in
+[known ways](./docs/demo-testnet.md). [How these are made](./docs/screenshots.md).
+
+| | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/img/overview-dark.png"><img src="./docs/img/overview-light.png" alt="Overview of watched assets on testnet: ACMEF Fund with 20,700 units, 6 holders and 12 open breaks, and USDX, its pay asset, with none"></picture><br>**Overview.** Every watched asset and its open breaks. | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/img/reconciliation-dark.png"><img src="./docs/img/reconciliation-light.png" alt="Reconciliation tab: 10,100 units on chain against 10,200 on the register, 2 of 5 positions matched, and a table of seven open breaks"></picture><br>**Reconciliation.** The register against the chain. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/img/sign-off-dark.png"><img src="./docs/img/sign-off-light.png" alt="Sign-off panel open under an unrecorded movement of 400 units, with a note, Acknowledge and Resolve buttons, and the account's recent on-chain events"></picture><br>**Sign-off.** A note beside the on-chain evidence. | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/img/corporate-action-dark.png"><img src="./docs/img/corporate-action-light.png" alt="Dividend of 0.05 per unit: 512.5 USDX expected, 495 observed, with one holder paid short and one not paid"></picture><br>**Corporate action.** What each holder was owed and paid. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/img/controls-dark.png"><img src="./docs/img/controls-light.png" alt="Controls tab: eight control actions on chain, seven backed by an instruction, a clawback with none, and a freeze instruction never executed"></picture><br>**Controls log.** Freezes and clawbacks against instructions. | <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/img/export-dark.png"><img src="./docs/img/export-light.png" alt="Audit export tab: period fields, a button to download the audit pack, and nine CSV downloads from holdings to instructions"></picture><br>**Audit export.** The evidence for a period. |
+
 ## Run it
 
 Needs Node 24+ and pnpm 10.22 (pinned in `package.json`). Nothing else: storage is SQLite through `node:sqlite`.
@@ -58,6 +69,8 @@ archiving/removal; **Members** handle day-to-day operations including watching/e
 importing/deleting registers, and break notes ([roles](./docs/roles.md),
 [permission matrix](./docs/PERMISSIONS.md)). `CONCORD_SIGNUP=open` lets anyone create a workspace, `CONCORD_SIGNUP=code`
 needs a code from `pnpm concord signup-code`; see the [operator guide](./docs/operator-guide.md).
+The [operator runbook](./docs/OPERATING.md) has the commands to copy for sign-up codes, reset links,
+lockouts, lost invitations, deleting a workspace and backups.
 
 ## Command line
 

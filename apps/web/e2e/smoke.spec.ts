@@ -76,3 +76,45 @@ test("sign up, watch an asset, import a register, sign off a break, and keep it"
 
   expect(external, "the smoke test must not reach the network").toEqual([]);
 });
+
+/**
+ * Two tabs of one browser share a session. Owning two workspaces takes an invitation from a second
+ * account, made over the API because the walk through that form is not what is tested here.
+ */
+test("a workspace switch and a sign-out in one tab reach the other", async ({ page, context, browser, baseURL }) => {
+  const headers = { origin: baseURL! };
+  const account = (name: string) => ({
+    email: `tabs-${name}@concord.test`,
+    name,
+    password: "correct horse battery",
+    orgName: `Workspace ${name}`,
+  });
+  const other = await browser.newContext();
+  expect((await other.request.post(`${baseURL}/api/auth/signup`, { headers, data: account("two") })).ok()).toBe(true);
+  const invite = await other.request.post(`${baseURL}/api/org/invites`, {
+    headers,
+    data: { email: account("one").email },
+  });
+  const { link } = (await invite.json()) as { link: string };
+  await other.close();
+
+  expect((await context.request.post("/api/auth/signup", { headers, data: account("one") })).ok()).toBe(true);
+  const accepted = await context.request.post("/api/auth/invites/accept", {
+    headers,
+    data: { token: link.split("/").pop() },
+  });
+  expect(accepted.ok()).toBe(true);
+
+  const second = await context.newPage();
+  await page.goto("/#/settings");
+  await second.goto("/");
+  const sidebar = second.getByRole("complementary");
+  await expect(sidebar.getByText("Workspace two")).toBeVisible();
+
+  await page.getByLabel("Showing").selectOption({ label: "Workspace one" });
+  await expect(sidebar.getByText("Workspace one")).toBeVisible({ timeout: 1_000 });
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(second.getByRole("button", { name: "Sign in" })).toBeVisible({ timeout: 1_000 });
+});
