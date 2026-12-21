@@ -87,6 +87,10 @@ register** toggle. The figures at the top are the result, units on chain and on 
 difference, positions matched, and open breaks. Below them:
 
 - **Breaks** is the list described under [Reading and signing off breaks](#reading-and-signing-off-breaks).
+- **Trends** draws three figures across the last 200 runs, in order of their as-of time: open breaks, supply
+  difference (chain less register) and units on chain. Point at a line to read one run, or use **Show
+  table** for every value. Open breaks counts what is still open now, so a run's count falls as its
+  breaks are signed off.
 - **Positions** lists a row per address with the register holders, chain units, register units, the
   difference and both statuses. **Only unmatched** hides the rows that agree. The register file's
   SHA-256 is printed under the table so a reviewer can tie the run to an exact file.

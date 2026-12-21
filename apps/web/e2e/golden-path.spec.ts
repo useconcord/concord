@@ -100,5 +100,23 @@ test("watch BOND by CODE:ISSUER, import a register, see the breaks, and sign one
   await expect(sidebar.getByRole("link", { name: "BOND, 2 open breaks" })).toBeVisible();
   await expect(missing.getByText("Resolved", { exact: true })).toBeVisible();
 
+  // The address of an open break is a link to it: a fresh page reopens the same run and break.
+  await quantity.getByRole("button", { name: "Review" }).click();
+  await expect(page).toHaveURL(/\?run=\d+&break=QUANTITY_MISMATCH:G/);
+  const link = page.url();
+  const pasted = await page.context().newPage();
+  await pasted.goto(link);
+  const reopened = pasted.getByRole("row", { name: /Quantity mismatch/ });
+  await expect(reopened.getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(pasted.getByLabel("Note")).toBeInViewport();
+  await pasted.close();
+
+  // Selections replace the history entry, so Back to the tab restores the break.
+  await page.getByRole("link", { name: "Holdings" }).click();
+  await expect(page).toHaveURL(/\/holdings$/);
+  await page.goBack();
+  await expect(page).toHaveURL(link);
+  await expect(quantity.getByRole("button", { name: "Close" })).toBeVisible();
+
   expect(external, "the golden path must not reach the network").toEqual([]);
 });

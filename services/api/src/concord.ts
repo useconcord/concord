@@ -2170,6 +2170,24 @@ export class Concord {
       });
   }
 
+  /** One page of `journalEntries`, with how many entries the journal holds in all. */
+  journalPage(ref: string, options: { limit?: number; before?: string } = {}) {
+    const asset = this.asset(ref);
+    const total = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM journal WHERE asset_id = ?", asset.id)!.n;
+    return { total, entries: this.journalEntries(asset.id, options) };
+  }
+
+  /** Empty an asset's journal. Past runs keep what they found; the next one has no journal to match. */
+  deleteJournal(ref: string, actor?: Actor): { removed: number } {
+    const asset = this.writable(ref);
+    const removed = this.db.tx(() => {
+      const n = this.db.write("DELETE FROM journal WHERE asset_id = ?", asset.id);
+      if (n > 0) this.logActivity("journal.delete", actor, asset.id, "journal", { removed: n });
+      return n;
+    });
+    return { removed };
+  }
+
   /** Remove a single journal entry by its ref. */
   deleteJournalEntry(ref: string, entryRef: string, actor?: Actor): void {
     const asset = this.writable(ref);

@@ -361,7 +361,7 @@ const routes = (id: string) => ({
   [`GET /assets/${id}/actions`]: [action],
   [`GET /assets/${id}/controls`]: controls,
   [`GET /assets/${id}/reconciliations`]: [
-    { id: 7, asOf: run.asOf, createdAt: run.createdAt, status: "breaks", openBreaks: 1 },
+    { id: 7, asOf: run.asOf, createdAt: run.createdAt, status: "breaks", openBreaks: 1, summary: run.summary },
   ],
   [`GET /assets/${id}/registers`]: [
     {

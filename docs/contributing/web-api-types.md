@@ -25,7 +25,7 @@ Because interfaces in `apps/web/src/api.ts` are copied by hand, several fields r
 | Web Interface (`apps/web/src/api.ts`) | Drifted / Missing Fields on Server |
 |---|---|
 | `Run.movement` | Server returns `matches` (matched journal ref, event ID, tx hash, and `by: "tx_hash" \| "attributes"`), which is omitted from `Run.movement`. |
-| `RunSummary` | Server includes `summary` breakdown fields on run summaries that are not yet declared on `RunSummary`. |
+| `RunSummary` | Server includes `chainBehind` on run summaries, which is not yet declared on `RunSummary`. |
 | `Action.snapshot` | Server returns `holders` (record-date holder addresses and units), whereas `Action.snapshot` only declares `{ ledger, takenAt, holderCount }`. |
 | `Break` | Server-side sign-off history / assignee metadata can evolve independently of `Break` in `apps/web/src/api.ts` unless updated together. |
 

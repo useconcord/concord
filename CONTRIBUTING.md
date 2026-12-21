@@ -105,9 +105,9 @@ to sections. Internal refactorings and docs-only changes need no entry.
 
 Search for an existing type, such as `STATUS_MISMATCH`, to find every place that has to change.
 In outline: add the name to the union in `packages/core/src/reconcile.ts`, produce it in
-`reconcilePositions`, cover it in `core.test.ts`, then add its label in the dashboard's breaks
-view (`apps/web/src/breaks.tsx`). Movement and distribution breaks follow the same pattern in
-`movements.ts` and `distributions.ts`.
+`reconcilePositions`, cover it in `core.test.ts`, then add its label to the dashboard's
+messages as `break.<TYPE>` (`apps/web/src/messages.ts`). Movement and distribution breaks follow the
+same pattern in `movements.ts` and `distributions.ts`.
 
 ## Writing a migration
 

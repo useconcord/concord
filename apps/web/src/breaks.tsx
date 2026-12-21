@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Break, type ChainEvent } from "./api";
+import { isMessageKey, t } from "./messages";
+import { useRouteQuery } from "./route";
 import { useMe } from "./session";
 import {
   Addr,
   Button,
   ErrorNote,
   Field,
+  Notice,
   StatusBadge,
   TableWrap,
   Tx,
@@ -16,26 +19,11 @@ import {
   when,
 } from "./ui";
 
-const LABELS: Record<string, string> = {
-  QUANTITY_MISMATCH: "Quantity mismatch",
-  MISSING_IN_REGISTER: "Not on register",
-  MISSING_ON_CHAIN: "Not on chain",
-  UNMAPPED_HOLDER: "Unmapped holder",
-  STATUS_MISMATCH: "Status mismatch",
-  SUPPLY_MISMATCH: "Supply mismatch",
-  INCOMPLETE_HISTORY: "Incomplete history",
-  UNRECORDED_MOVEMENT: "Unrecorded movement",
-  UNSETTLED_ENTRY: "Unsettled entry",
-  MOVEMENT_AMOUNT_MISMATCH: "Movement amount mismatch",
-  MISSING: "Missing",
-  SHORT: "Short",
-  EXCESS: "Excess",
-  UNEXPECTED: "Unexpected",
-  UNINSTRUCTED_CONTROL: "Uninstructed control",
-  UNEXECUTED_INSTRUCTION: "Unexecuted instruction",
-  LATE_INSTRUCTION: "Late instruction",
-  INSTRUCTION_IN_FUTURE: "Instruction dated in the future",
-};
+/** A break type in words, or the type itself when the dashboard does not know it yet. */
+function breakLabel(type: string): string {
+  const key = `break.${type}`;
+  return isMessageKey(key) ? t(key) : type;
+}
 
 function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
   const query = item.address
@@ -259,9 +247,46 @@ function SharedNote({
   );
 }
 
-/** One break list for every scope: positions, movements, distributions and controls. */
-export function BreakTable({ assetId, breaks, onChange }: { assetId: string; breaks: Break[]; onChange: () => void }) {
-  const [open, setOpen] = useState<string | null>(null);
+/** What else the address has to name to find a break again, such as `{ run: "12" }`. */
+type BreakLink = Record<string, string>;
+
+/** The break the address names, unless it names one in another run or action than `link`. */
+function linkedBreak(query: URLSearchParams, link: BreakLink | undefined): string | null {
+  const elsewhere = Object.entries(link ?? {}).some(([key, value]) => query.has(key) && query.get(key) !== value);
+  return elsewhere ? null : query.get("break");
+}
+
+/** Says so when the address names a break that is not in this list. Shown by BreakTable; use it alone where there is none. */
+export function MissingBreakNotice({ breaks, link }: { breaks: Break[]; link?: BreakLink }) {
+  const [query] = useRouteQuery();
+  const key = linkedBreak(query, link);
+  if (!key || breaks.some((b) => b.key === key)) return null;
+  return <Notice>The break this link points to is not in this result. It may have been fixed since.</Notice>;
+}
+
+/**
+ * One break list for every scope: positions, movements, distributions and controls.
+ * The expanded break is kept in the address as `break`, together with `link`.
+ */
+export function BreakTable({
+  assetId,
+  breaks,
+  link,
+  onChange,
+}: {
+  assetId: string;
+  breaks: Break[];
+  link?: BreakLink;
+  onChange: () => void;
+}) {
+  const [query, setQuery] = useRouteQuery();
+  const open = linkedBreak(query, link);
+  const setOpen = (key: string | null) => setQuery({ ...link, break: key ?? undefined });
+  const table = useRef<HTMLDivElement>(null);
+  // A link can point far down a long list, so bring its break into view once.
+  useEffect(() => {
+    table.current?.querySelector('[aria-expanded="true"]')?.scrollIntoView?.({ block: "center" });
+  }, []);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const [bulkNote, setBulkNote] = useState("");
   const [bulkError, setBulkError] = useState<string>();
@@ -346,7 +371,8 @@ export function BreakTable({ assetId, breaks, onChange }: { assetId: string; bre
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={table} className="flex flex-col gap-3">
+      <MissingBreakNotice breaks={breaks} {...(link ? { link } : {})} />
       {(selectedBreaks.length > 0 || failures.length > 0) && (
         <div className="flex flex-col gap-3 rounded border border-line bg-sunken p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -391,12 +417,12 @@ export function BreakTable({ assetId, breaks, onChange }: { assetId: string; bre
           {failures.length > 0 && (
             <div className="flex flex-col gap-2 border-t border-line pt-2">
               <p className="text-xs font-medium text-bad">
-                {failures.length} break{failures.length === 1 ? "" : "s"} failed to sign off:
+                {t("signOff.failed", { count: failures.length })}
               </p>
               <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
                 {failures.map((f) => (
                   <li key={f.item.key}>
-                    <span className="font-medium text-ink">{LABELS[f.item.type] ?? f.item.type}</span> ({f.item.key}):{" "}
+                    <span className="font-medium text-ink">{breakLabel(f.item.type)}</span> ({f.item.key}):{" "}
                     {f.message}
                   </li>
                 ))}
@@ -490,10 +516,10 @@ function BreakRow(props: {
             checked={props.selected}
             onChange={props.onToggleSelect}
             disabled={props.selectDisabled}
-            aria-label={`Select ${LABELS[b.type] ?? b.type}`}
+            aria-label={`Select ${breakLabel(b.type)}`}
           />
         </td>
-        <td className="font-medium">{LABELS[b.type] ?? b.type}</td>
+        <td className="font-medium">{breakLabel(b.type)}</td>
         <td>
           <div className="flex flex-col gap-0.5">
             {b.address ? (

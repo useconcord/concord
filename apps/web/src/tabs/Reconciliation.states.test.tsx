@@ -121,6 +121,7 @@ const summary = (run: Run): RunSummary => ({
   createdAt: run.createdAt,
   status: run.status,
   openBreaks: run.openBreaks,
+  summary: run.summary,
 });
 
 const registerFile = (over: Partial<RegisterFile> = {}): RegisterFile => ({

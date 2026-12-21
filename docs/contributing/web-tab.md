@@ -4,8 +4,8 @@ An asset page in the dashboard has a row of tabs under the asset header: Reconci
 Corporate actions, Controls, Events and Audit export. This guide shows how to add a seventh, using a
 **Journal** tab that lists the journal entries of the asset as the worked example.
 
-The Journal tab and its `GET /assets/:id/journal-entries` route are invented for this guide. The API
-has no such route today (the journal can be imported and deleted, not listed). Swap in the route of
+The Journal tab and its `GET /assets/:id/journal-entries` route are invented for this guide. The real
+journal list is `GET /assets/:id/journal`, shown on the Reconciliation tab. Swap in the route of
 the tab you are actually building. If it needs a new route or new data, start with the table in
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md#where-changes-go) and the API side comes first.
 

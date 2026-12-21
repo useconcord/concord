@@ -29,8 +29,28 @@ The parser splits the fragment at `?`; therefore use `#/signin?error=...` rather
 | --- | --- | --- |
 | `error` | Sign-in, sign-up and settings | Google sign-in/connection error code; `googleError()` maps known codes to safe user-visible messages (see `Auth.tsx`) |
 | `linked=google` | Settings | Confirmation after a successful Google account connection |
+| `run=<id>` | Reconciliation | The reconciliation shown. The latest when absent |
+| `action=<id>` | Corporate actions | The action shown. The first in the list when absent |
+| `break=<key>` | Reconciliation, Corporate actions, Controls | The break that is expanded, such as `QUANTITY_MISMATCH:G...` |
+| `positions=all` | Reconciliation | *Only unmatched* is off |
+| `status=mismatch` | Reconciliation | *Status mismatch* is on |
+| `q=<text>` | Reconciliation | The position search |
 
 Other query keys are parsed as `URLSearchParams` but have no documented user-facing route effect. Do not assume they are forwarded to the API.
+
+## Linking to a run, an action or a break
+
+The dashboard writes these parameters as you make a selection, so the address bar always holds a link to what you are looking at. To point someone at a break, open it with *Review* and copy the address, for example:
+
+```text
+https://concord.example.com/#/a/ASSET_ID/reconciliation?run=12&break=QUANTITY_MISMATCH:G...
+```
+
+- **The run or action is included** as soon as you open a break or set a filter, so the link keeps its meaning after a newer reconciliation is made.
+- **Back leaves the view.** A selection replaces the current history entry instead of adding one (`useRouteQuery()` in `route.ts`), so Back goes to the page before the tab, not to the previous selection. Coming back to the tab with Back or Forward restores the last selection made there. Clicking a tab or an asset link opens it with nothing selected.
+- **A link to something that is gone still opens.** If the run or action does not exist, the default one is shown with a notice, and the break is left closed, because the same key in another run is a different finding. If only the break is missing, the run or action is shown with a notice.
+- **The recipient needs access.** They must be signed in to the workspace that watches the asset.
+- **A link can name a holder.** Break keys contain a Stellar address, a holder id or a journal reference, and `q` holds whatever was typed. Share these links only where that information may go.
 
 ## Support and security
 

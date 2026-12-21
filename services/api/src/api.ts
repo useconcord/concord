@@ -380,11 +380,18 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
     c.var.ws.deleteRegister(id(c), numeric(c, "registerId"), c.var.actor);
     return c.json({ ok: true });
   });
+  priv.get("/assets/:id/journal", (c) => {
+    const { limit, before } = c.req.query();
+    return c.json(
+      c.var.ws.journalPage(id(c), { ...(limit ? { limit: Number(limit) } : {}), ...(before ? { before } : {}) }),
+    );
+  });
   priv.post("/assets/:id/journal", async (c) => {
     const input = await jsonBody<{ csv: string; mode?: "merge" | "replace"; allowPartial?: boolean }>(c);
     if (typeof input.csv !== "string") throw new Invalid("csv is required");
     return c.json(c.var.ws.importJournal(id(c), input.csv, { mode: input.mode, allowPartial: input.allowPartial }, c.var.actor), 201);
   });
+  priv.delete("/assets/:id/journal", (c) => c.json(c.var.ws.deleteJournal(id(c), c.var.actor)));
   priv.delete("/assets/:id/journal/:entryRef", (c) => {
     c.var.ws.deleteJournalEntry(id(c), c.req.param("entryRef"), c.var.actor);
     return c.json({ ok: true });
