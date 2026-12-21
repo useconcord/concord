@@ -146,6 +146,7 @@ Architecture decisions: [`docs/adr/`](./docs/adr/README.md).
   says which are next to fall.
 - [`docs/baselines.md`](./docs/baselines.md): opening balances (baselines), Horizon paging, per-holder cutoffs, and blind spots.
 - [`docs/importing-a-register.md`](./docs/importing-a-register.md): the register file, choosing the as-of time (end of day, time zones), the chain-behind warning, rejected rows, and a sample file.
+- [`docs/controls.md`](./docs/controls.md): the controls log rules for compliance officers: how freezes, authorisations, unfreezes and clawbacks are classified, when an instruction covers an action (72-hour window), pending versus never executed, and what unknown history hides. The tab itself is in [`docs/controls-tab.md`](./docs/controls-tab.md).
 - [`docs/troubleshooting-indexing.md`](./docs/troubleshooting-indexing.md): troubleshooting guide for indexing and chain errors.
 - **Scale**: [`docs/capacity.md`](./docs/capacity.md) documents measured limits up to 1,000,000 events (~1.2s replay time, ~640 MB RSS, ~322 MB SQLite footprint per million events), with reproducible benchmark script.
 - [`docs/prior-art.md`](./docs/prior-art.md): the prior-art check against the brief's first kill
