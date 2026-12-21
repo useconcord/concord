@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetSummary, Me } from "./api";
 import { AssetHeader } from "./App";
+import { parseRoute } from "./route";
+import { APP_TITLE, buildDocumentTitle, routeDocumentTitle, useDocumentTitle } from "./title";
 import { Badge } from "./ui";
 
 const me: Me = {
@@ -135,5 +137,61 @@ describe("AssetHeader states", () => {
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("document title builder and hook", () => {
+  afterEach(() => {
+    document.title = APP_TITLE;
+  });
+
+  it("builds route and asset tab titles with optional open-break prefix", () => {
+    expect(buildDocumentTitle()).toBe("Concord");
+    expect(buildDocumentTitle({ page: "Sign in" })).toBe("Sign in - Concord");
+    expect(buildDocumentTitle({ page: "Reconciliation", assetCode: "BENJI", openBreaks: 0 })).toBe(
+      "Reconciliation - BENJI - Concord",
+    );
+    expect(buildDocumentTitle({ page: "Reconciliation", assetCode: "BENJI", openBreaks: 3 })).toBe(
+      "(3) Reconciliation - BENJI - Concord",
+    );
+  });
+
+  it("derives titles across routes, asset tabs, and overview open-break totals", () => {
+    const benji = asset({
+      id: "BENJI-1",
+      code: "BENJI",
+      openBreaks: { reconciliation: 2, controls: 1, actions: 0 },
+    });
+    const clean = asset({
+      id: "CLEAN-1",
+      code: "CLEAN",
+      openBreaks: { reconciliation: 0, controls: 0, actions: 0 },
+    });
+
+    expect(routeDocumentTitle(parseRoute("#/"), undefined, [benji, clean])).toBe("(3) All assets - Concord");
+    expect(routeDocumentTitle(parseRoute("#/"), undefined, [clean])).toBe("All assets - Concord");
+    expect(routeDocumentTitle(parseRoute("#/settings"))).toBe("Settings - Concord");
+    expect(routeDocumentTitle(parseRoute("#/a/BENJI-1/reconciliation"), benji, [benji])).toBe(
+      "(3) Reconciliation - BENJI - Concord",
+    );
+    expect(routeDocumentTitle(parseRoute("#/a/BENJI-1/holdings"), benji, [benji])).toBe(
+      "(3) Holdings - BENJI - Concord",
+    );
+    expect(routeDocumentTitle(parseRoute("#/a/CLEAN-1/export"), clean, [clean])).toBe(
+      "Audit export - CLEAN - Concord",
+    );
+  });
+
+  it("updates document.title and restores Concord on unmount (sign-out)", () => {
+    const { rerender, unmount } = renderHook(({ title }) => useDocumentTitle(title), {
+      initialProps: { title: "(3) Reconciliation - BENJI - Concord" },
+    });
+    expect(document.title).toBe("(3) Reconciliation - BENJI - Concord");
+
+    rerender({ title: "Settings - Concord" });
+    expect(document.title).toBe("Settings - Concord");
+
+    unmount();
+    expect(document.title).toBe("Concord");
   });
 });

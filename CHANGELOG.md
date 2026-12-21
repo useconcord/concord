@@ -63,6 +63,8 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   expanded break and position filters in the address, so a copied link reopens the same view. Back
   leaves the view instead of stepping through selections. See
   [`docs/web-routes.md`](./docs/web-routes.md#linking-to-a-run-an-action-or-a-break).
+- Reconciliation breaks show their age in days beside the first-seen date, counted to the run's as-of
+  time and tinted from 3 and 7 days, and the list can be sorted by age (#794).
 - A guide to reviewing and signing off breaks, [`docs/reviewing-breaks.md`](./docs/reviewing-breaks.md):
   what each break type means, its usual causes and what to do first, and which status to choose.
   The sign-off panel on the dashboard now links to it.

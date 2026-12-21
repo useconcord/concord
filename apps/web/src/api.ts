@@ -144,6 +144,8 @@ export interface AuthConfig {
   defaultNetwork: Network;
   /** The operator's "whom to ask for a reset link" text, or null when not configured. Plain text. */
   passwordHelp: string | null;
+  /** Explorer URL template with {network}, {kind}, {id} placeholders. */
+  explorerUrl?: string;
 }
 
 export type Role = "owner" | "member";

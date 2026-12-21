@@ -9,6 +9,7 @@ import {
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
+  type ErrorInfo,
   type ReactNode,
 } from "react";
 import { download, type Issue, type Network } from "./api";
@@ -17,8 +18,161 @@ import { isMessageKey, t } from "./messages";
 /** The network of whatever is on screen, so explorer links point at the right ledger. */
 export const NetworkContext = createContext<Network>("mainnet");
 
-const explorer = (network: Network) =>
-  `https://stellar.expert/explorer/${network === "mainnet" ? "public" : "testnet"}`;
+export type TimeZoneMode = "utc" | "local";
+
+export interface DisplayPrefs {
+  timeZone: TimeZoneMode;
+  localeNumbers: boolean;
+  /** Optional explicit BCP 47 locale override (primarily for tests); defaults to browser locale when localeNumbers is true. */
+  locale?: string;
+}
+
+const DEFAULT_PREFS: DisplayPrefs = { timeZone: "utc", localeNumbers: false };
+export const DisplayPrefsContext = createContext<DisplayPrefs>(DEFAULT_PREFS);
+
+let activeTimeZone: TimeZoneMode = "utc";
+
+function localTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
+  } catch {
+    return "local";
+  }
+}
+
+export function formatLocalTimeHint(mode: TimeZoneMode = activeTimeZone): string {
+  const tz = localTimeZone();
+  return mode === "local" ? `Your local time (${tz}). Tables show local time.` : `Your local time (${tz}). Tables show UTC.`;
+}
+
+/** Shown under date pickers; updates dynamically when the time-zone preference changes. */
+export let LOCAL_TIME_HINT = formatLocalTimeHint("utc");
+
+export function setDisplayTimeZone(mode: TimeZoneMode): void {
+  activeTimeZone = mode;
+  LOCAL_TIME_HINT = formatLocalTimeHint(mode);
+}
+
+const TIMEZONE_KEY = "concord.timezone";
+const LOCALE_NUMBERS_KEY = "concord.localeNumbers";
+
+export function readStoredTimeZone(): TimeZoneMode {
+  try {
+    return localStorage.getItem(TIMEZONE_KEY) === "local" ? "local" : "utc";
+  } catch {
+    return "utc";
+  }
+}
+
+export function writeStoredTimeZone(mode: TimeZoneMode): void {
+  try {
+    localStorage.setItem(TIMEZONE_KEY, mode);
+  } catch {
+    // The choice still holds for this visit.
+  }
+}
+
+export function readStoredLocaleNumbers(): boolean {
+  try {
+    return localStorage.getItem(LOCALE_NUMBERS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeStoredLocaleNumbers(enabled: boolean): void {
+  try {
+    localStorage.setItem(LOCALE_NUMBERS_KEY, enabled ? "1" : "0");
+  } catch {
+    // The choice still holds for this visit.
+  }
+}
+
+export const DEFAULT_EXPLORER_URL = "https://stellar.expert/explorer/{network}/{kind}/{id}";
+/** Configurable block explorer URL template from `/auth/config`. */
+export const ExplorerContext = createContext<string>(DEFAULT_EXPLORER_URL);
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function crc16XModem(bytes: Uint8Array): number {
+  let crc = 0;
+  for (const byte of bytes) {
+    let code = ((crc >> 8) ^ byte) & 0xff;
+    code ^= code >> 4;
+    crc = ((crc << 8) ^ (code << 12) ^ (code << 5) ^ code) & 0xffff;
+  }
+  return crc;
+}
+
+function decodeBase32(str: string): Uint8Array | null {
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of str) {
+    const idx = BASE32_ALPHABET.indexOf(ch);
+    if (idx < 0) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((value >> bits) & 0xff);
+    }
+  }
+  if (bits > 0 && (value & ((1 << bits) - 1)) !== 0) return null;
+  return new Uint8Array(out);
+}
+
+function encodeBase32(bytes: Uint8Array): string {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += BASE32_ALPHABET[(value >> bits) & 31];
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+
+/**
+ * Decodes a valid Stellar SEP-23 muxed address (`M...`, 69 chars) to its underlying `G...`
+ * Ed25519 base account, returning null if the address is malformed or fails CRC-16.
+ */
+export function muxedToBaseAccount(address: string): string | null {
+  if (!/^M[A-Z2-7]{68}$/.test(address)) return null;
+  const raw = decodeBase32(address);
+  // 1 version byte (0x60 = 12 << 3) + 32 ed25519 pubkey bytes + 8 muxed id bytes + 2 CRC16 bytes = 43 bytes.
+  if (!raw || raw.length !== 43 || raw[0] !== 0x60) return null;
+  const expectedCrc = crc16XModem(raw.subarray(0, 41));
+  const actualCrc = raw[41]! | (raw[42]! << 8);
+  if (actualCrc !== expectedCrc) return null;
+  const base = new Uint8Array(35);
+  base[0] = 0x30; // 6 << 3 -> 'G'
+  base.set(raw.subarray(1, 33), 1);
+  const baseCrc = crc16XModem(base.subarray(0, 33));
+  base[33] = baseCrc & 0xff;
+  base[34] = (baseCrc >> 8) & 0xff;
+  return encodeBase32(base);
+}
+
+export function buildExplorerUrl(
+  template: string,
+  network: Network,
+  kind: "account" | "contract" | "tx",
+  id: string,
+): string | null {
+  const effective = template.trim() || DEFAULT_EXPLORER_URL;
+  if (!/^https?:\/\//i.test(effective)) return null;
+  const net = network === "mainnet" ? "public" : "testnet";
+  return effective
+    .replaceAll("{network}", net)
+    .replaceAll("{kind}", kind)
+    .replaceAll("{id}", encodeURIComponent(id));
+}
 
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | undefined>();
@@ -214,11 +368,27 @@ export function short(value: string): string {
 /** Render a truncated Stellar address with click-to-copy. Use for all Stellar addresses. */
 export function Addr({ value }: { value: string | null | undefined }) {
   const network = useContext(NetworkContext);
+  const template = useContext(ExplorerContext);
   const [copied, setCopied] = useState(false);
   if (!value) return <span className="text-muted">none</span>;
-  const kind = value.startsWith("C") ? "contract" : "account";
+
+  let kind: "account" | "contract" | null = null;
+  let linkId: string | null = null;
+  if (/^[GC][A-Z2-7]{55}$/.test(value)) {
+    kind = value.startsWith("C") ? "contract" : "account";
+    linkId = value;
+  } else if (/^M[A-Z2-7]{68}$/.test(value)) {
+    const base = muxedToBaseAccount(value);
+    if (base) {
+      kind = "account";
+      linkId = base;
+    }
+  }
+  const href = kind && linkId ? buildExplorerUrl(template, network, kind, linkId) : null;
+  const explorerName = template === DEFAULT_EXPLORER_URL ? "Stellar Expert" : "block explorer";
+
   return (
-    <span className="group inline-flex items-center gap-1">
+    <span data-full-value={value} className="group inline-flex items-center gap-1">
       <button
         type="button"
         title={`${value} (click to copy)`}
@@ -241,13 +411,13 @@ export function Addr({ value }: { value: string | null | undefined }) {
           <Copy size={12} className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" />
         )}
       </button>
-      {/^[GC][A-Z2-7]{55}$/.test(value) && (
+      {href && kind && (
         <a
-          href={`${explorer(network)}/${kind}/${value}`}
+          href={href}
           target="_blank"
           rel="noreferrer"
-          aria-label={`Open ${kind} on Stellar Expert`}
-          title="Open on Stellar Expert"
+          aria-label={`Open ${kind} on ${explorerName}`}
+          title={linkId !== value ? `Open base account ${linkId} on ${explorerName}` : `Open on ${explorerName}`}
           className="rounded text-muted opacity-0 hover:text-accent focus-visible:opacity-100 group-hover:opacity-100"
         >
           <ArrowSquareOut size={12} />
@@ -259,18 +429,29 @@ export function Addr({ value }: { value: string | null | undefined }) {
 
 export function Tx({ hash }: { hash: string | null | undefined }) {
   const network = useContext(NetworkContext);
+  const template = useContext(ExplorerContext);
   if (!hash) return null;
+  const href = buildExplorerUrl(template, network, "tx", hash);
+  if (!href) {
+    return (
+      <span className="num" title={hash}>
+        {hash.slice(0, 8)}
+      </span>
+    );
+  }
   return (
-    <a
-      href={`${explorer(network)}/tx/${hash}`}
-      target="_blank"
-      rel="noreferrer"
-      className="num inline-flex items-center gap-1 hover:text-accent"
-      title={hash}
-    >
-      {hash.slice(0, 8)}
-      <ArrowSquareOut size={12} />
-    </a>
+    <span data-full-value={hash} className="inline-flex items-center">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="num inline-flex items-center gap-1 hover:text-accent"
+        title={hash}
+      >
+        {hash.slice(0, 8)}
+        <ArrowSquareOut size={12} />
+      </a>
+    </span>
   );
 }
 
@@ -280,26 +461,74 @@ export function trimFractionalZeros(value: string): string {
   return value.replace(/0+$/, "").replace(/\.$/, "") || "0";
 }
 
+/** Formats an exact decimal string with Intl.NumberFormat grouping (no float conversion). */
+export function formatExactAmount(
+  value: string,
+  options: { localeNumbers?: boolean; locale?: string } = {},
+): { sign: string; whole: string; decimal: string; frac?: string } {
+  const negative = value.startsWith("-");
+  const unsigned = negative ? value.slice(1) : value;
+  const [rawWhole = "0", frac] = unsigned.split(".");
+  const loc = options.localeNumbers ? options.locale : "en-US";
+  let whole: string;
+  let decimal = ".";
+  try {
+    const nf = new Intl.NumberFormat(loc, { useGrouping: true });
+    whole = /^\d+$/.test(rawWhole) ? nf.format(BigInt(rawWhole)) : rawWhole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    decimal = nf.formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+  } catch {
+    whole = rawWhole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  return {
+    sign: negative ? "-" : "",
+    whole,
+    decimal,
+    ...(frac !== undefined ? { frac } : {}),
+  };
+}
+
 /** Render a token quantity in tabular numerals with trailing zeros trimmed. Use for all token amounts. */
 export function Units({ value, signed }: { value: string | null | undefined; signed?: boolean }) {
+  const prefs = useContext(DisplayPrefsContext);
   if (value === null || value === undefined) return <span className="text-muted">n/a</span>;
-  const negative = value.startsWith("-");
-  const [whole = "0", frac] = value.replace("-", "").split(".");
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const sign = negative ? "-" : signed && value !== "0" ? "+" : "";
+  const formatted = formatExactAmount(value, prefs);
+  const sign = formatted.sign || (signed && value !== "0" ? "+" : "");
   const tone = signed && value !== "0" ? "text-bad" : "";
   return (
     <span className={`num ${tone}`}>
       {sign}
-      {grouped}
-      {frac && <span className="opacity-60">.{frac}</span>}
+      {formatted.whole}
+      {formatted.frac && (
+        <span className="opacity-60">
+          {formatted.decimal}
+          {formatted.frac}
+        </span>
+      )}
     </span>
   );
 }
 
-/** Format an ISO-8601 timestamp as concise UTC text. Use for all displayed timestamps. */
-export function when(iso: string | null | undefined): string {
+/** Format an ISO-8601 timestamp in UTC (default) or local time per the active display preference. */
+export function when(iso: string | null | undefined, mode: TimeZoneMode = activeTimeZone): string {
   if (!iso) return "never";
+  if (mode === "local") {
+    const date = new Date(iso);
+    if (!Number.isNaN(date.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const ymd = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+      const hms = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+      let tzLabel = localTimeZone();
+      try {
+        tzLabel =
+          new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+            .formatToParts(date)
+            .find((part) => part.type === "timeZoneName")?.value ?? tzLabel;
+      } catch {
+        // Keep localTimeZone fallback.
+      }
+      return `${ymd} ${hms} ${tzLabel}`;
+    }
+  }
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
 }
 
@@ -307,9 +536,6 @@ export function when(iso: string | null | undefined): string {
 export function localToIso(value: string): string {
   return new Date(value).toISOString();
 }
-
-/** Shown under date pickers: tables are in UTC, pickers are not. */
-export const LOCAL_TIME_HINT = `Your local time (${Intl.DateTimeFormat().resolvedOptions().timeZone}). Tables show UTC.`;
 
 export function ErrorNote({ message }: { message: string }) {
   return (
@@ -362,6 +588,49 @@ export function TemplateLink({ kind }: { kind: "register" | "journal" | "instruc
   );
 }
 
+const APP_VERSION = "0.1.0";
+let clientErrorReportingDisabled = false;
+
+/** For tests: re-enable client error reporting after a 404 disabled it. */
+export function resetClientErrorReporting(): void {
+  clientErrorReportingDisabled = false;
+}
+
+function sanitizedRoute(): string {
+  try {
+    const raw = (location.hash || "#/").split("?", 1)[0] ?? "#/";
+    return raw.replace(/(#\/(?:invite|reset)\/)[^/?#]+/i, "$1:token").slice(0, 200);
+  } catch {
+    return "#/";
+  }
+}
+
+/**
+ * Posts only technical render-crash fields to the optional `/api/client-errors` endpoint.
+ * Skips further reports once the endpoint answers 404, and never sends personal data or cookies.
+ */
+export async function reportClientError(payload: { message: string; componentStack: string }): Promise<void> {
+  if (clientErrorReportingDisabled || typeof fetch !== "function") return;
+  try {
+    const res = await fetch("/api/client-errors", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "omit",
+      body: JSON.stringify({
+        message: payload.message.slice(0, 500),
+        componentStack: payload.componentStack.slice(0, 4000),
+        route: sanitizedRoute(),
+        appVersion: APP_VERSION,
+      }),
+    });
+    if (res.status === 404) {
+      clientErrorReportingDisabled = true;
+    }
+  } catch {
+    // Reporting is best-effort and must never cause a secondary failure.
+  }
+}
+
 /** Keeps one broken screen from blanking the whole dashboard. */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { message?: string }> {
   override state: { message?: string } = {};
@@ -370,12 +639,24 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { message?
     return { message: error.message };
   }
 
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    void reportClientError({
+      message: error.message || "Unexpected render error",
+      componentStack: info.componentStack ?? "",
+    });
+  }
+
   override render() {
     if (this.state.message === undefined) return this.props.children;
     return (
       <div className="flex flex-col items-start gap-3">
         <ErrorNote message={`This screen stopped working: ${this.state.message}`} />
-        <Button onClick={() => location.reload()}>Reload</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => this.setState({ message: undefined })}>
+            Try again
+          </Button>
+          <Button onClick={() => location.reload()}>Reload</Button>
+        </div>
       </div>
     );
   }

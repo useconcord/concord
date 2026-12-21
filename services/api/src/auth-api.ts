@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { Auth, Conflict, Forbidden, Rejected, Unauthorized, type GoogleProfile, type SessionInfo } from "./auth.js";
-import type { NetworkName } from "./config.js";
+import { DEFAULT_EXPLORER_URL, type NetworkName } from "./config.js";
 import { Invalid } from "./concord.js";
 import { RateLimiter, Signer, TooMany, newToken, sameText } from "./security.js";
 
@@ -20,6 +20,8 @@ export interface ApiOptions {
   google?: { clientId: string; clientSecret: string };
   /** Plain text for the sign-in page's "Forgot your password?" section: whom to ask for a reset link. */
   passwordHelp?: string;
+  /** Explorer URL template with {network}, {kind}, {id} placeholders. */
+  explorerUrl?: string;
   /** For tests. */
   fetch?: typeof fetch;
   limiter?: RateLimiter;
@@ -163,6 +165,7 @@ export function authRoutes(auth: Auth, options: ApiOptions): Hono {
       networks: options.networks,
       defaultNetwork: options.defaultNetwork,
       passwordHelp: options.passwordHelp ?? null,
+      explorerUrl: options.explorerUrl ?? DEFAULT_EXPLORER_URL,
     }),
   );
 

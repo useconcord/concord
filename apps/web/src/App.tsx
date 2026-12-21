@@ -7,6 +7,7 @@ import { Settings } from "./Settings";
 import { SessionProvider, useMe, useSession } from "./session";
 import { focusRouteContent } from "./navigationFocus";
 import { TABS, useRoute, type Route, type TabKey } from "./route";
+import { APP_TITLE, routeDocumentTitle, useDocumentTitle } from "./title";
 import { Actions } from "./tabs/Actions";
 import { Controls } from "./tabs/Controls";
 import { Events } from "./tabs/Events";
@@ -17,8 +18,11 @@ import {
   Addr,
   Badge,
   Button,
+  DisplayPrefsContext,
+  DEFAULT_EXPLORER_URL,
   ErrorBoundary,
   ErrorNote,
+  ExplorerContext,
   Field,
   NetworkContext,
   Notice,
@@ -26,8 +30,14 @@ import {
   Skeleton,
   Units,
   inputClass,
+  readStoredLocaleNumbers,
+  readStoredTimeZone,
+  setDisplayTimeZone,
   useAction,
   when,
+  writeStoredLocaleNumbers,
+  writeStoredTimeZone,
+  type TimeZoneMode,
 } from "./ui";
 
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
@@ -280,7 +290,24 @@ function Shell({ route }: { route: Route }) {
   const [lastUpdated, setLastUpdated] = useState<number>();
   const [failCount, setFailCount] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [timeZone, setTimeZoneState] = useState<TimeZoneMode>(() => {
+    const initial = readStoredTimeZone();
+    setDisplayTimeZone(initial);
+    return initial;
+  });
+  const [localeNumbers, setLocaleNumbersState] = useState<boolean>(readStoredLocaleNumbers);
   const reload = () => setTick((t) => t + 1);
+
+  const changeTimeZone = (next: TimeZoneMode) => {
+    setDisplayTimeZone(next);
+    setTimeZoneState(next);
+    writeStoredTimeZone(next);
+  };
+
+  const changeLocaleNumbers = (next: boolean) => {
+    setLocaleNumbersState(next);
+    writeStoredLocaleNumbers(next);
+  };
 
   useEffect(() => {
     let live = true;
@@ -336,34 +363,56 @@ function Shell({ route }: { route: Route }) {
   }, [route.assetId, assetNetwork, setNetwork]);
 
   const shown = data?.assets.filter((a) => a.network === network) ?? [];
+  useDocumentTitle(routeDocumentTitle(route, asset, shown));
   const badge = (a: AssetSummary, key: TabKey) =>
     key === "reconciliation" ? a.openBreaks.reconciliation : key === "controls" ? a.openBreaks.controls : key === "actions" ? a.openBreaks.actions : 0;
   const link = (active: boolean) =>
     `whitespace-nowrap rounded px-2 py-1.5 text-[13px] transition-colors duration-150 ${active ? "bg-sunken font-medium" : "text-muted hover:bg-sunken hover:text-text"}`;
 
   return (
-    <NetworkContext.Provider value={asset?.network ?? network}>
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
-        Skip to content
-      </a>
-      <div className="mx-auto grid min-h-[100dvh] max-w-[1400px] grid-cols-1 md:grid-cols-[232px_1fr]">
-        <aside className="flex flex-col gap-4 border-b border-line px-4 py-4 md:border-b-0 md:border-r md:py-6">
-          <div className="flex items-center justify-between gap-2">
-            <a href="#/" className="text-base font-semibold tracking-tight">
-              Concord
-            </a>
-            {config.networks.length > 1 && (
+    <ExplorerContext.Provider value={config.explorerUrl || DEFAULT_EXPLORER_URL}>
+    <DisplayPrefsContext.Provider value={{ timeZone, localeNumbers }}>
+      <NetworkContext.Provider value={asset?.network ?? network}>
+        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
+          Skip to content
+        </a>
+        <div className="mx-auto grid min-h-[100dvh] max-w-[1400px] grid-cols-1 md:grid-cols-[232px_1fr]">
+          <aside className="flex flex-col gap-4 border-b border-line px-4 py-4 md:border-b-0 md:border-r md:py-6">
+            <div className="flex items-center justify-between gap-2">
+              <a href="#/" className="text-base font-semibold tracking-tight">
+                Concord
+              </a>
+              {config.networks.length > 1 && (
+                <Segmented
+                  label="Network"
+                  value={network}
+                  options={config.networks.map((n) => ({ value: n, label: NETWORK_LABEL[n] }))}
+                  onChange={(next) => {
+                    setNetwork(next);
+                    if (route.page === "asset") location.hash = "#/";
+                  }}
+                />
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <Segmented
-                label="Network"
-                value={network}
-                options={config.networks.map((n) => ({ value: n, label: NETWORK_LABEL[n] }))}
-                onChange={(next) => {
-                  setNetwork(next);
-                  if (route.page === "asset") location.hash = "#/";
-                }}
+                label="Time zone"
+                value={timeZone}
+                options={[
+                  { value: "utc", label: "UTC" },
+                  { value: "local", label: "Local" },
+                ]}
+                onChange={changeTimeZone}
               />
-            )}
-          </div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted hover:text-text">
+                <input
+                  type="checkbox"
+                  checked={localeNumbers}
+                  onChange={(e) => changeLocaleNumbers(e.currentTarget.checked)}
+                />
+                <span>Locale numbers</span>
+              </label>
+            </div>
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className={failCount >= 2 ? "font-medium text-warn" : "text-muted"} role="status">
               {failCount >= 2
@@ -485,10 +534,13 @@ function Shell({ route }: { route: Route }) {
         </main>
       </div>
     </NetworkContext.Provider>
+    </DisplayPrefsContext.Provider>
+    </ExplorerContext.Provider>
   );
 }
 
 function Boot({ error }: { error?: string | undefined }) {
+  useDocumentTitle(APP_TITLE);
   return (
     <div className="mx-auto flex max-w-sm flex-col gap-4 px-4 pt-24">
       <p className="text-base font-semibold tracking-tight">Concord</p>

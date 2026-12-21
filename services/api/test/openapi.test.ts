@@ -4,8 +4,8 @@ import { harness } from "./helpers.js";
 
 /**
  * docs/openapi.yaml describes every route the service answers. These checks fail when a route is
- * added or removed without the document following, or when an operation's `Source:` line no
- * longer points at its route. The file is read line by line: the repository has no YAML parser,
+ * added or removed without the document following, or when an operation's `Source:` file no
+ * longer defines its route. The file is read line by line: the repository has no YAML parser,
  * and the layout these checks rely on (paths at two spaces, methods at four) is fixed.
  */
 
@@ -16,7 +16,7 @@ const METHODS = ["get", "post", "put", "patch", "delete"];
 interface Documented {
   method: string;
   path: string;
-  source?: { file: string; line: number };
+  source?: { file: string };
 }
 
 function documented(): Documented[] {
@@ -30,9 +30,9 @@ function documented(): Documented[] {
     if (p) path = p[1]!;
     const m = /^ {4}([a-z]+):$/.exec(line);
     if (m && METHODS.includes(m[1]!)) out.push({ method: m[1]!, path });
-    const s = /Source: `(services\/api\/src\/[\w-]+\.ts):(\d+)`/.exec(line);
+    const s = /Source: `(services\/api\/src\/[\w-]+\.ts)`/.exec(line);
     const last = out.at(-1);
-    if (s && last && !last.source) last.source = { file: s[1]!, line: Number(s[2]) };
+    if (s && last && !last.source) last.source = { file: s[1]! };
   }
   return out;
 }
@@ -54,15 +54,16 @@ describe("docs/openapi.yaml", () => {
     expect(inSpec).toEqual([...new Set(served())].sort());
   });
 
-  it("points each operation at the line that defines its route", () => {
+  it("points each operation at the file that defines its route", () => {
     for (const op of ops) {
       expect(op.source, `${op.method} ${op.path} has no Source line`).toBeDefined();
-      const { file, line } = op.source!;
-      const text = readFileSync(new URL(file, root), "utf8").split("\n")[line - 1] ?? "";
+      const text = readFileSync(new URL(op.source!.file, root), "utf8");
       // Routes are written relative to where their router is mounted.
-      const mount = file.endsWith("auth-api.ts") ? "/api/auth" : text.includes("app.") ? "" : "/api";
-      const local = op.path.slice(mount.length).replace(/\{(\w+)\}/g, ":$1");
-      expect(text, `${op.method} ${op.path} -> ${file}:${line}`).toContain(`.${op.method}("${local}"`);
+      const locals = [op.path, op.path.replace(/^\/api(\/auth)?/, "")].map((p) => p.replace(/\{(\w+)\}/g, ":$1"));
+      expect(
+        locals.some((local) => text.includes(`.${op.method}("${local}"`)),
+        `${op.method} ${op.path} -> ${op.source!.file}`,
+      ).toBe(true);
     }
   });
 

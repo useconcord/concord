@@ -10,20 +10,20 @@ info:
     `services/api/test/openapi.test.ts`, fails when a route is added to or removed from the service
     without this file following.
 
-    Each operation names the line it comes from. Where a response is built by a large function, its
+    Each operation names the file it comes from. Where a response is built by a large function, its
     description names that function instead of repeating its fields.
 
     ## Signing in
 
     The session is an HttpOnly cookie set by sign-up, sign-in, password reset, accepting an invitation
     and Google sign-in: `__Host-concord_session` when the public URL is https, `concord_session` when it
-    is http (`auth-api.ts:80-108`). Every workspace route needs it, and answers 401 without it
-    (`api.ts:89-91`). There are no API keys.
+    is http (`auth-api.ts`). Every workspace route needs it, and answers 401 without it
+    (`api.ts`). There are no API keys.
 
     ## Requests that change something
 
     A request other than GET, HEAD or OPTIONS must show it came from the dashboard's own origin
-    (`api.ts:64-73`):
+    (`api.ts`):
 
     - When it carries `Sec-Fetch-Site`, that header must be `same-origin`.
     - Without that header, `Origin` must equal the server's public URL exactly.
@@ -33,7 +33,7 @@ info:
 
     ## The workspace a tab is showing
 
-    Workspace routes read the `x-concord-org` header (`api.ts:92-97`):
+    Workspace routes read the `x-concord-org` header (`api.ts`):
 
     - If it is sent and names a workspace other than the session's, the answer is 409.
     - A browser request that changes something (one that carries `Sec-Fetch-Site`) must send it, or the
@@ -42,7 +42,7 @@ info:
 
     ## Request size
 
-    Every request body is limited (`api.ts:59-62`, `:75`). Over the limit, the answer is 413, "That
+    Every request body is limited (`api.ts`, `:75`). Over the limit, the answer is 413, "That
     upload is too large."
 
     | Routes | Limit |
@@ -55,13 +55,13 @@ info:
 
     Sign-in routes are limited per client address, and routes that make Concord call the ledger are
     limited per user. Each operation gives its limit. Over it, the answer is 429 with `Retry-After` in
-    seconds (`api.ts:33-36`). Counters live in memory and reset on restart (`docs/limits.md`).
+    seconds (`api.ts`). Counters live in memory and reset on restart (`docs/limits.md`).
 
     ## Errors
 
     Every error is `{ "error": "<message>" }`. How errors map to statuses, with examples, is in
-    `docs/API.md`. Every `/api` response carries `Cache-Control: no-store` (`api.ts:65`), and an unknown
-    `/api` path is a 404 (`api.ts:571`).
+    `docs/API.md`. Every `/api` response carries `Cache-Control: no-store` (`api.ts`), and an unknown
+    `/api` path is a 404 (`api.ts`).
 
     The examples here use placeholders only. They are not real holders, addresses or workspaces.
   license:
@@ -74,7 +74,7 @@ tags:
 - name: Health
   description: Whether the service is up.
 - name: Auth
-  description: Sign-up, sign-in, invitations, password and Google sign-in. Mounted at `/api/auth` (`api.ts:84`).
+  description: Sign-up, sign-in, invitations, password and Google sign-in. Mounted at `/api/auth` (`api.ts`).
 - name: Workspace
   description: Members, invitations, the alert webhook and workspace settings.
 - name: Assets
@@ -99,7 +99,7 @@ paths:
       tags:
       - Health
       description: |-
-        Source: `services/api/src/api.ts:79`.
+        Source: `services/api/src/api.ts`.
 
         Pings the control database (`auth.pingDb()`). Needs no session.
       security: []
@@ -110,13 +110,51 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Ok'
+  /api/client-errors:
+    post:
+      operationId: postClientErrors
+      summary: Report a dashboard render crash
+      tags:
+      - Health
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Logs technical fields only. Needs no session. 20 reports per 10 minutes per IP; bodies up to 16 KiB.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                componentStack:
+                  type: string
+                route:
+                  type: string
+                appVersion:
+                  type: string
+      responses:
+        '204':
+          description: Logged.
+        '400':
+          $ref: '#/components/responses/E400'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
   /api/auth/config:
     get:
       operationId: getAuthConfig
       summary: How this server signs people in
       tags:
       - Auth
-      description: 'Source: `services/api/src/auth-api.ts:158`.'
+      description: 'Source: `services/api/src/auth-api.ts`.'
       security: []
       responses:
         '200':
@@ -131,7 +169,7 @@ paths:
       summary: The signed-in user
       tags:
       - Auth
-      description: 'Source: `services/api/src/auth-api.ts:169`.'
+      description: 'Source: `services/api/src/auth-api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -151,7 +189,7 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:172`.
+        Source: `services/api/src/auth-api.ts`.
 
         What the dashboard asks on load.
       security:
@@ -172,13 +210,13 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:177`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a hour per client address (`auth-api.ts:178`).
+        Rate limit: 20 a hour per client address (`auth-api.ts`).
 
-        Rules for each field are in `Auth.signUp` (`services/api/src/auth.ts:179`).
+        Rules for each field are in `Auth.signUp` (`services/api/src/auth.ts`).
       security: []
       requestBody:
         required: true
@@ -213,7 +251,7 @@ paths:
           headers:
             set-cookie:
               description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
-                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts:95-101`).'
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
               schema:
                 type: string
         '400':
@@ -233,11 +271,11 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:184`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per client address. After 10 wrong passwords for one email from one address, or 50 from anywhere, within 15 minutes, that email is locked out until the window passes (`auth-api.ts:29-31`, `:188-206`).
+        Rate limit: 20 a 10 minutes per client address. After 10 wrong passwords for one email from one address, or 50 from anywhere, within 15 minutes, that email is locked out until the window passes (`auth-api.ts`, `:188-206`).
       security: []
       requestBody:
         required: true
@@ -263,7 +301,7 @@ paths:
           headers:
             set-cookie:
               description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
-                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts:95-101`).'
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
               schema:
                 type: string
         '400':
@@ -283,9 +321,9 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:211`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
         Ends the session on this browser and clears the cookie. Succeeds when already signed out.
       security: []
@@ -307,13 +345,13 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:216`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        Rate limit: 10 a 15 minutes per user (`auth-api.ts:218`).
+        Rate limit: 10 a 15 minutes per user (`auth-api.ts`).
 
-        Rules are in `Auth.changePassword` (`services/api/src/auth.ts:227`).
+        Rules are in `Auth.changePassword` (`services/api/src/auth.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -356,11 +394,11 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:224`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        See `Auth.switchOrg` (`services/api/src/auth.ts:313`).
+        See `Auth.switchOrg` (`services/api/src/auth.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -397,11 +435,11 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:231`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per client address (`auth-api.ts:232`).
+        Rate limit: 20 a 10 minutes per client address (`auth-api.ts`).
 
         An unknown, used or expired token is a 400: "This invitation is no longer valid. Ask for a new one."
       security: []
@@ -439,13 +477,13 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:239`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per client address (`auth-api.ts:240`).
+        Rate limit: 20 a 10 minutes per client address (`auth-api.ts`).
 
-        Someone who already has an account must be signed in as it (`Auth.acceptInvite`, `services/api/src/auth.ts:502`).
+        Someone who already has an account must be signed in as it (`Auth.acceptInvite`, `services/api/src/auth.ts`).
       security:
       - {}
       - sessionCookie: []
@@ -483,7 +521,7 @@ paths:
           headers:
             set-cookie:
               description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
-                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts:95-101`).'
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
               schema:
                 type: string
         '400':
@@ -505,13 +543,13 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:251`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Request body limit: **16 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **16 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per client address (`auth-api.ts:252`).
+        Rate limit: 20 a 10 minutes per client address (`auth-api.ts`).
 
-        Reset links are made by an operator (`pnpm concord`). See `Auth.resetPassword` (`services/api/src/auth.ts:636`).
+        Reset links are made by an operator (`pnpm concord`). See `Auth.resetPassword` (`services/api/src/auth.ts`).
       security: []
       requestBody:
         required: true
@@ -537,7 +575,7 @@ paths:
           headers:
             set-cookie:
               description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
-                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts:95-101`).'
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
               schema:
                 type: string
         '400':
@@ -555,9 +593,9 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:262`.
+        Source: `services/api/src/auth-api.ts`.
 
-        Rate limit: 30 a 10 minutes per client address (`auth-api.ts:265`).
+        Rate limit: 30 a 10 minutes per client address (`auth-api.ts`).
 
         404 when Google sign-in is not set up on this server. Meant for a browser navigation, not a fetch.
       security:
@@ -604,7 +642,7 @@ paths:
       tags:
       - Auth
       description: |-
-        Source: `services/api/src/auth-api.ts:298`.
+        Source: `services/api/src/auth-api.ts`.
 
         Called by Google, not by clients. 404 when Google sign-in is not set up.
       security: []
@@ -629,7 +667,7 @@ paths:
           description: 'Back to the dashboard: `/#/` when signed in, `/#/settings?linked=google` when
             linked, or `/#/signin?error=<reason>` (`/#/settings?error=<reason>` when linking). Reasons:
             `google_cancelled`, `google_failed`, `google_exists`, `google_invalid_email`, `google_mismatch`,
-            `google_unverified`, `signup_code` (`auth-api.ts:303-369`).'
+            `google_unverified`, `signup_code` (`auth-api.ts`).'
           headers:
             location:
               schema:
@@ -642,7 +680,7 @@ paths:
       summary: Members, and pending invitations for owners
       tags:
       - Workspace
-      description: 'Source: `services/api/src/api.ts:132`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -666,13 +704,13 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:139`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        An invalid email, or someone already in the workspace, is a 400 (`Auth.createInviteAs`, `services/api/src/auth.ts:432`).
+        An invalid email, or someone already in the workspace, is a 400 (`Auth.createInviteAs`, `services/api/src/auth.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -719,11 +757,11 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:146`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
         Succeeds even when no such invitation is pending.
       security:
@@ -758,13 +796,13 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:151`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Someone not in the workspace, or demoting the last owner, is a 400 (`Auth.setRole`, `services/api/src/auth.ts:404`).
+        Someone not in the workspace, or demoting the last owner, is a 400 (`Auth.setRole`, `services/api/src/auth.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -812,11 +850,11 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:157`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Anyone may remove themselves. Removing someone else takes an owner (403 otherwise). Leaving your only workspace, or removing the last owner, is a 400 (`Auth.removeMember`, `services/api/src/auth.ts:388`).
+        Anyone may remove themselves. Removing someone else takes an owner (403 otherwise). Leaving your only workspace, or removing the last owner, is a 400 (`Auth.removeMember`, `services/api/src/auth.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -851,11 +889,11 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:164`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -895,11 +933,11 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:182`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
         Deletes the workspace and its database, and signs this browser out.
       security:
@@ -943,9 +981,9 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:173`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -970,13 +1008,13 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:177`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        See `Concord.setWebhook` (`services/api/src/concord.ts:797`).
+        See `Concord.setWebhook` (`services/api/src/concord.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1016,7 +1054,7 @@ paths:
       summary: Workspace settings
       tags:
       - Workspace
-      description: 'Source: `services/api/src/api.ts:193`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1039,11 +1077,11 @@ paths:
       tags:
       - Workspace
       description: |-
-        Source: `services/api/src/api.ts:194`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1081,7 +1119,7 @@ paths:
       summary: Every watched asset and its open breaks
       tags:
       - Assets
-      description: 'Source: `services/api/src/api.ts:202`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1102,7 +1140,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.overview` (`services/api/src/concord.ts:3883`).'
+                description: '`Concord.overview` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '409':
@@ -1114,9 +1152,9 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:207`.
+        Source: `services/api/src/api.ts`.
 
-        Rate limit: 30 a minute per user (`api.ts:208`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 30 a minute per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1143,7 +1181,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.lookup` (`services/api/src/concord.ts:954`).'
+                description: '`Concord.lookup` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1161,13 +1199,13 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:214`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user (`api.ts:216`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
 
-        400 once the workspace watches as many assets as the server allows (`CONCORD_MAX_ASSETS_PER_ORG`). Field rules: `Concord.watchAsset` (`services/api/src/concord.ts:967`).
+        400 once the workspace watches as many assets as the server allows (`CONCORD_MAX_ASSETS_PER_ORG`). Field rules: `Concord.watchAsset` (`services/api/src/concord.ts`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1219,7 +1257,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.assetSummary` (`services/api/src/concord.ts:3895`).'
+                description: '`Concord.assetSummary` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1240,7 +1278,7 @@ paths:
       summary: One asset
       tags:
       - Assets
-      description: 'Source: `services/api/src/api.ts:250`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1254,7 +1292,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.assetSummary` (`services/api/src/concord.ts:3895`).'
+                description: '`Concord.assetSummary` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -1267,9 +1305,9 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:251`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1306,7 +1344,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.updateAsset` (`services/api/src/concord.ts:1144`).'
+                description: '`Concord.updateAsset` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1325,11 +1363,11 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:265`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1360,11 +1398,11 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:270`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1378,7 +1416,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.assetSummary` after `archiveAsset` (`services/api/src/concord.ts:1216`).'
+                description: '`Concord.assetSummary` after `archiveAsset` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1396,13 +1434,13 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:275`.
+        Source: `services/api/src/api.ts`.
 
-        **Owner only.** A member gets 403 (`api.ts:104-106`).
+        **Owner only.** A member gets 403 (`api.ts`).
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 60 a 10 minutes per user, shared with sync (`api.ts:282`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 60 a 10 minutes per user, shared with sync (`api.ts`). Calls the ledger on demand, so it can answer 502.
 
         400 when unarchiving would go over the workspace's asset limit.
       security:
@@ -1418,7 +1456,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.assetSummary` after `unarchiveAsset` (`services/api/src/concord.ts:1231`).'
+                description: '`Concord.assetSummary` after `unarchiveAsset` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1442,11 +1480,11 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:285`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 60 a 10 minutes per user (`api.ts:286`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 60 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1460,7 +1498,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.sync` (`services/api/src/concord.ts:1282`).'
+                description: '`Concord.sync` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1482,11 +1520,11 @@ paths:
       tags:
       - Assets
       description: |-
-        Source: `services/api/src/api.ts:289`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user (`api.ts:291`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1500,7 +1538,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.assetSummary` after `rebuild` (`services/api/src/concord.ts:1250`).'
+                description: '`Concord.assetSummary` after `rebuild` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1521,7 +1559,7 @@ paths:
       summary: Holdings, whole or one page
       tags:
       - Assets
-      description: 'Source: `services/api/src/api.ts:295`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1574,9 +1612,9 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.holdings` (`services/api/src/concord.ts:1613`). Any of `limit`,
+                description: '`Concord.holdings` (`services/api/src/concord.ts`). Any of `limit`,
                   `offset`, `after`, `q` or `sort` asks for one page; with none, the full list comes back
-                  (`api.ts:297`).'
+                  (`api.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1591,7 +1629,7 @@ paths:
       summary: The workspace's activity log
       tags:
       - Assets
-      description: 'Source: `services/api/src/api.ts:307`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1619,7 +1657,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.activity` (`services/api/src/concord.ts:869`).'
+                description: '`Concord.activity` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '409':
@@ -1630,7 +1668,7 @@ paths:
       summary: The asset's ledger events
       tags:
       - Assets
-      description: 'Source: `services/api/src/api.ts:316`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1664,7 +1702,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.events` (`services/api/src/concord.ts:1674`).'
+                description: '`Concord.events` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -1678,7 +1716,7 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:328`.
+        Source: `services/api/src/api.ts`.
 
         Kinds come from `packages/core/src/templates.ts`.
       security:
@@ -1723,7 +1761,7 @@ paths:
       summary: Imported registers
       tags:
       - Books
-      description: 'Source: `services/api/src/api.ts:338`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1737,7 +1775,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.registers` (`services/api/src/concord.ts:1829`).'
+                description: '`Concord.registers` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -1750,11 +1788,11 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:339`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **10 MiB** (`api.ts:59-62`, `:75`).
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user, unless `reconcile` is false (`api.ts:343`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user, unless `reconcile` is false (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1792,7 +1830,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.importRegister` (`services/api/src/concord.ts:1739`) plus `run`.'
+                description: '`Concord.importRegister` (`services/api/src/concord.ts`) plus `run`.'
         '200':
           description: 'The same file was imported before: the existing register and its latest run come
             back.'
@@ -1824,9 +1862,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:353`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1859,7 +1897,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.previewRegister` (`services/api/src/concord.ts:1793`).'
+                description: '`Concord.previewRegister` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1879,9 +1917,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:358`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1919,7 +1957,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.previewJournal` (`services/api/src/concord.ts:1978`).'
+                description: '`Concord.previewJournal` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1939,9 +1977,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:369`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -1977,7 +2015,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.previewInstructions` (`services/api/src/concord.ts:2222`).'
+                description: '`Concord.previewInstructions` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -1997,9 +2035,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:379`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2012,7 +2050,7 @@ paths:
         schema:
           type: integer
           minimum: 1
-        description: A positive whole number of at most ten digits. Anything else is a 404 (`api.ts:116-122`).
+        description: A positive whole number of at most ten digits. Anything else is a 404 (`api.ts`).
       responses:
         '200':
           description: Done.
@@ -2036,7 +2074,7 @@ paths:
       summary: Journal entries, newest first
       tags:
       - Books
-      description: 'Source: `services/api/src/api.ts:383`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2060,7 +2098,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.journalPage` (`services/api/src/concord.ts:2174`).'
+                description: '`Concord.journalPage` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2073,9 +2111,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:389`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **10 MiB** (`api.ts:59-62`, `:75`).
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2111,7 +2149,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.importJournal` (`services/api/src/concord.ts:2019`).'
+                description: '`Concord.importJournal` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2130,9 +2168,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:394`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **10 MiB** (`api.ts:59-62`, `:75`).
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2146,7 +2184,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.deleteJournal` (`services/api/src/concord.ts:2181`).'
+                description: '`Concord.deleteJournal` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2164,9 +2202,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:395`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2202,9 +2240,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:399`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **10 MiB** (`api.ts:59-62`, `:75`).
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
 
         `replace` refuses the whole file if any row has a problem. The file format is in `docs/controls-tab.md`.
       security:
@@ -2239,7 +2277,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.importInstructions` (`services/api/src/concord.ts:2262`).'
+                description: '`Concord.importInstructions` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2259,9 +2297,9 @@ paths:
       tags:
       - Books
       description: |-
-        Source: `services/api/src/api.ts:404`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2296,7 +2334,7 @@ paths:
       summary: Reconciliation runs
       tags:
       - Reconciliation
-      description: 'Source: `services/api/src/api.ts:411`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2310,7 +2348,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.runs` (`services/api/src/concord.ts:2703`).'
+                description: '`Concord.runs` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2323,11 +2361,11 @@ paths:
       tags:
       - Reconciliation
       description: |-
-        Source: `services/api/src/api.ts:412`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts:413`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2353,7 +2391,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.reconcile` (`services/api/src/concord.ts:2361`).'
+                description: '`Concord.reconcile` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2376,7 +2414,7 @@ paths:
       summary: One reconciliation run
       tags:
       - Reconciliation
-      description: 'Source: `services/api/src/api.ts:422`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2390,7 +2428,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       responses:
         '200':
           description: OK.
@@ -2398,7 +2436,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.run` (`services/api/src/concord.ts:2519`).'
+                description: '`Concord.run` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2411,7 +2449,7 @@ paths:
       summary: A run as a printable report
       tags:
       - Reconciliation
-      description: 'Source: `services/api/src/api.ts:423`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2425,7 +2463,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       responses:
         '200':
           description: The report.
@@ -2445,7 +2483,7 @@ paths:
       summary: Corporate actions
       tags:
       - Corporate actions
-      description: 'Source: `services/api/src/api.ts:428`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2459,7 +2497,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.actions` (`services/api/src/concord.ts:3648`).'
+                description: '`Concord.actions` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2472,11 +2510,11 @@ paths:
       tags:
       - Corporate actions
       description: |-
-        Source: `services/api/src/api.ts:429`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts:413`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2491,7 +2529,7 @@ paths:
               type: object
               properties: {}
         description: 'An `ActionInput` (`services/api/src/concord.ts`): a dividend, split or other action.
-          Fields are checked by `Concord.createAction` (`services/api/src/concord.ts:3176`). See `docs/corporate-actions.md`.'
+          Fields are checked by `Concord.createAction` (`services/api/src/concord.ts`). See `docs/corporate-actions.md`.'
       responses:
         '201':
           description: The action.
@@ -2499,7 +2537,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.createAction` (`services/api/src/concord.ts:3176`).'
+                description: '`Concord.createAction` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2522,7 +2560,7 @@ paths:
       summary: One corporate action
       tags:
       - Corporate actions
-      description: 'Source: `services/api/src/api.ts:433`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2536,7 +2574,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       responses:
         '200':
           description: OK.
@@ -2544,7 +2582,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.action` (`services/api/src/concord.ts:3610`).'
+                description: '`Concord.action` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2557,9 +2595,9 @@ paths:
       tags:
       - Corporate actions
       description: |-
-        Source: `services/api/src/api.ts:434`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2573,7 +2611,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       responses:
         '200':
           description: Done.
@@ -2598,11 +2636,11 @@ paths:
       tags:
       - Corporate actions
       description: |-
-        Source: `services/api/src/api.ts:438`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts:413`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2616,7 +2654,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       responses:
         '200':
           description: OK.
@@ -2624,7 +2662,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.reconcileAction` (`services/api/src/concord.ts:3369`).'
+                description: '`Concord.reconcileAction` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2646,11 +2684,11 @@ paths:
       tags:
       - Corporate actions
       description: |-
-        Source: `services/api/src/api.ts:442`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts:413`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
 
         A blank reason is a 400.
       security:
@@ -2666,7 +2704,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       requestBody:
         required: true
         content:
@@ -2686,7 +2724,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.voidAction` (`services/api/src/concord.ts:3689`).'
+                description: '`Concord.voidAction` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2709,7 +2747,7 @@ paths:
       summary: The controls log
       tags:
       - Controls
-      description: 'Source: `services/api/src/api.ts:453`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2723,7 +2761,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.controls` (`services/api/src/concord.ts:3778`), built by `buildControlsLog`
+                description: '`Concord.controls` (`services/api/src/concord.ts`), built by `buildControlsLog`
                   in `packages/core/src/controls.ts`. The rules are in `docs/controls.md`.'
         '401':
           $ref: '#/components/responses/E401'
@@ -2738,9 +2776,9 @@ paths:
       tags:
       - Breaks
       description: |-
-        Source: `services/api/src/api.ts:455`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
         A break not in the current results is a 404. With a second signer required, the person who resolves a break cannot be the one who acknowledged it, or the one who imported the books (400). See `docs/signoff.md`.
       security:
@@ -2779,7 +2817,7 @@ paths:
               - key
               - fingerprint
         description: Only `fingerprint`, `status` and `note` are taken from the caller. Who signed is
-          the session's user (`api.ts:460`).
+          the session's user (`api.ts`).
       responses:
         '200':
           description: OK.
@@ -2787,7 +2825,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.setNote` (`services/api/src/concord.ts:2837`).'
+                description: '`Concord.setNote` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2806,7 +2844,7 @@ paths:
       summary: Current breaks from every scope
       tags:
       - Breaks
-      description: 'Source: `services/api/src/api.ts:467`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2825,7 +2863,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.breaks` (`services/api/src/concord.ts:3009`).'
+                description: '`Concord.breaks` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2839,9 +2877,9 @@ paths:
       tags:
       - Breaks
       description: |-
-        Source: `services/api/src/api.ts:469`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
         An assignee who is not a member of this workspace is a 400.
       security:
@@ -2876,7 +2914,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.assignBreak` (`services/api/src/concord.ts:2973`).'
+                description: '`Concord.assignBreak` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -2895,7 +2933,7 @@ paths:
       summary: Sign-off history
       tags:
       - Breaks
-      description: 'Source: `services/api/src/api.ts:487`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2919,7 +2957,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.noteHistory` (`services/api/src/concord.ts:3025`).'
+                description: '`Concord.noteHistory` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2932,7 +2970,7 @@ paths:
       summary: Stored audit packs
       tags:
       - Export
-      description: 'Source: `services/api/src/api.ts:491`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -2946,7 +2984,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.auditPacks` (`services/api/src/concord.ts:4113`).'
+                description: '`Concord.auditPacks` (`services/api/src/concord.ts`).'
         '401':
           $ref: '#/components/responses/E401'
         '404':
@@ -2959,11 +2997,11 @@ paths:
       tags:
       - Export
       description: |-
-        Source: `services/api/src/api.ts:492`.
+        Source: `services/api/src/api.ts`.
 
-        Request body limit: **128 KB** (`api.ts:59-62`, `:75`).
+        Request body limit: **128 KB** (`api.ts`, `:75`).
 
-        Rate limit: 20 a 10 minutes per user (`api.ts:494`). Calls the ledger on demand, so it can answer 502.
+        Rate limit: 20 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
 
         The pack format is in `docs/audit-pack.md`.
       security:
@@ -2993,7 +3031,7 @@ paths:
             application/json:
               schema:
                 type: object
-                description: '`Concord.archivePack` (`services/api/src/concord.ts:4087`).'
+                description: '`Concord.archivePack` (`services/api/src/concord.ts`).'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -3016,7 +3054,7 @@ paths:
       summary: Download a stored audit pack
       tags:
       - Export
-      description: 'Source: `services/api/src/api.ts:507`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -3031,7 +3069,7 @@ paths:
           minimum: 1
           maximum: 9999999999
         description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
-          `1e0`, `0x10`) is a 404, not a 400 (`api.ts:116-122`).
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
       responses:
         '200':
           description: The pack's exact stored bytes, as an attachment.
@@ -3060,7 +3098,7 @@ paths:
       summary: 'Export: the audit JSON, one CSV section, or the event stream'
       tags:
       - Export
-      description: 'Source: `services/api/src/api.ts:517`.'
+      description: 'Source: `services/api/src/api.ts`.'
       security:
       - sessionCookie: []
       - sessionCookieHttp: []
@@ -3072,7 +3110,7 @@ paths:
         schema:
           type: string
         description: 'Without it: the audit export as JSON. `events`: every ledger event, streamed. Any
-          other section: that CSV (`Concord.exportCsv`, `services/api/src/concord.ts:4186`); an unknown
+          other section: that CSV (`Concord.exportCsv`, `services/api/src/concord.ts`); an unknown
           one is a 400.'
       - name: format
         in: query
@@ -3094,7 +3132,7 @@ paths:
         schema:
           type: string
           format: date-time
-        description: Start of the period. Must not be after `to` (`api.ts:111`).
+        description: Start of the period. Must not be after `to` (`api.ts`).
       - name: to
         in: query
         schema:
@@ -3108,7 +3146,7 @@ paths:
         description: 'Any value, without `section`: send the JSON as an attachment.'
       responses:
         '200':
-          description: JSON without `section` (`Concord.auditExport`, `services/api/src/concord.ts:3974`).
+          description: JSON without `section` (`Concord.auditExport`, `services/api/src/concord.ts`).
             CSV for a section. With `section=events`, CSV or NDJSON (`application/x-ndjson`), streamed.
           content:
             application/json:
@@ -3148,7 +3186,7 @@ components:
       schema:
         type: string
       description: The workspace id the calling tab is showing. A different id from the session's is a
-        409. Required on a browser request that changes something (`api.ts:92-97`).
+        409. Required on a browser request that changes something (`api.ts`).
     AssetId:
       name: id
       in: path
@@ -3179,7 +3217,7 @@ components:
       - member
     Me:
       type: object
-      description: '`me()` in `auth-api.ts:111-122`.'
+      description: '`me()` in `auth-api.ts`.'
       required:
       - user
       - org
@@ -3231,7 +3269,7 @@ components:
           - type: 'null'
     AuthConfig:
       type: object
-      description: '`auth-api.ts:158-167`.'
+      description: '`auth-api.ts`.'
       properties:
         signup:
           type: string
@@ -3279,7 +3317,7 @@ components:
               joinedAt:
                 type: string
                 format: date-time
-          description: '`Auth.members` (`services/api/src/auth.ts:369`).'
+          description: '`Auth.members` (`services/api/src/auth.ts`).'
         invites:
           type: array
           items:
@@ -3314,7 +3352,7 @@ components:
           description: '`<public URL>/#/invite/<token>`. Send it to the person invited.'
     InviteLookup:
       type: object
-      description: '`Auth.lookupInvite` (`services/api/src/auth.ts:491`).'
+      description: '`Auth.lookupInvite` (`services/api/src/auth.ts`).'
       properties:
         org:
           type: string
@@ -3346,7 +3384,7 @@ components:
   responses:
     E400:
       description: 'Invalid: a missing or malformed field, or a body that is not a JSON object (`jsonBody`,
-        `auth-api.ts:64-77`).'
+        `auth-api.ts`).'
       content:
         application/json:
           schema:

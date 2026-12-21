@@ -153,6 +153,7 @@ export function createServerApp(runtime: Runtime, config: Config): Hono {
       trustProxyHops: config.trustProxyHops,
       ...(config.google ? { google: config.google } : {}),
       ...(config.passwordHelp ? { passwordHelp: config.passwordHelp } : {}),
+      ...(config.explorerUrl ? { explorerUrl: config.explorerUrl } : {}),
     }),
   );
 

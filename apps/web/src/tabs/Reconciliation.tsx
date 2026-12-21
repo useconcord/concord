@@ -1019,6 +1019,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                 key={r.id}
                 assetId={asset.id}
                 breaks={r.breaks}
+                asOf={r.asOf}
                 link={{ run: String(r.id) }}
                 onChange={refresh.bind(null, r.id)}
               />
