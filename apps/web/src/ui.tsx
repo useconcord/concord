@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -713,6 +714,90 @@ export function Figures({ items }: { items: Array<{ label: string; value: ReactN
 
 export function TableWrap({ children }: { children: ReactNode }) {
   return <div className="overflow-x-auto rounded border border-line bg-surface">{children}</div>;
+}
+
+/**
+ * Windowed table for long lists (holdings, positions, events, entitlements).
+ * Only rows intersecting the scroll viewport are mounted, so a 10,000-row asset
+ * keeps a small DOM. Sticky headers and keyboard scrolling are preserved.
+ *
+ * Note: because off-screen rows are not in the DOM, browser find-in-page only
+ * searches the currently rendered window.
+ */
+export function PagedTable<T>({
+  rows,
+  rowKey,
+  columns,
+  renderRow,
+  rowHeight = 36,
+  overscan = 6,
+  maxHeight = 480,
+  label,
+  empty,
+}: {
+  rows: T[];
+  rowKey: (row: T, index: number) => string;
+  columns: ReactNode;
+  renderRow: (row: T, index: number) => ReactNode;
+  rowHeight?: number;
+  overscan?: number;
+  maxHeight?: number;
+  label?: string;
+  empty?: ReactNode;
+}) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewport, setViewport] = useState(maxHeight);
+  const total = rows.length;
+  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
+  const visibleCount = Math.ceil(viewport / rowHeight) + overscan * 2;
+  const end = Math.min(total, start + visibleCount);
+  const visible = useMemo(() => rows.slice(start, end), [rows, start, end]);
+  const topPad = start * rowHeight;
+  const bottomPad = Math.max(0, (total - end) * rowHeight);
+
+  if (total === 0) {
+    return <>{empty ?? <Empty title="Nothing to show" />}</>;
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div
+        className="overflow-auto rounded border border-line bg-surface"
+        style={{ maxHeight }}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        tabIndex={0}
+        role="region"
+        aria-label={label ?? "Table"}
+      >
+        <table className="tbl">
+          <thead className="sticky top-0 z-10 bg-surface">
+            <tr>{columns}</tr>
+          </thead>
+          <tbody>
+            {topPad > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={100} style={{ height: topPad, padding: 0, border: 0 }} />
+              </tr>
+            )}
+            {visible.map((row, i) => (
+              <tr key={rowKey(row, start + i)} style={{ height: rowHeight }}>
+                {renderRow(row, start + i)}
+              </tr>
+            ))}
+            {bottomPad > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={100} style={{ height: bottomPad, padding: 0, border: 0 }} />
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted">
+        Showing rows {start + 1}–{end} of {total}. Off-screen rows are not rendered, so browser find-in-page only
+        searches the visible window.
+      </p>
+    </div>
+  );
 }
 
 /** Mirrored from services/api/src/api.ts (10 MiB upload limit). */

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api, type AssetSummary, type Holdings as HoldingsData } from "../api";
 import { downloadCsv, serializeCsv } from "../csv";
 import {
@@ -13,6 +13,7 @@ import {
   Notice,
   Skeleton,
   StatusBadge,
+  PagedTable,
   TableWrap,
   Units,
   inputClass,
@@ -64,7 +65,7 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
   const sortArrow = (col: HoldingSort) => (sortBy === col ? (sortDir === "asc" ? " ↑" : " ↓") : "");
 
   const q = search.trim().toLowerCase();
-  const visibleHolders = (data?.holders ?? [])
+  const visibleHolders = useMemo(() => (data?.holders ?? [])
     .filter((h) => !q || h.address.toLowerCase().includes(q))
     .filter((h) => {
       if (statusFilter === "all") return true;
@@ -81,7 +82,7 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
       else cmp = (a.status ?? "").localeCompare(b.status ?? "");
       if (cmp === 0) cmp = a.address.localeCompare(b.address);
       return sortDir === "asc" ? cmp : -cmp;
-    });
+    }), [data?.holders, q, statusFilter, sortBy, sortDir]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -162,7 +163,7 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
                   {visibleHolders.length} of {data.holders.length} holders
                 </span>
               </div>
-              <TableWrap>
+              <PagedTable rowCount={visibleHolders.length} rowHeight={44} label="Holdings">
                 <table className="tbl">
                   <thead>
                     <tr>
@@ -197,7 +198,7 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleHolders.map((h) => (
+                    {visibleHolders.map((h, i) => (
                       <tr key={h.address}>
                         <td>
                           <span className="flex items-center gap-2">
@@ -220,7 +221,7 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
                     ))}
                   </tbody>
                 </table>
-              </TableWrap>
+              </PagedTable>
             </div>
           )}
         </>
