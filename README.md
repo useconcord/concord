@@ -142,6 +142,7 @@ Stellar concepts for finance and compliance readers: [`docs/glossary-stellar.md`
 Architecture decisions: [`docs/adr/`](./docs/adr/README.md).
 
 - [`docs/overview.md`](./docs/overview.md): what it does, what it flags, why now, who buys it.
+- [`docs/openapi.yaml`](./docs/openapi.yaml): the HTTP API as OpenAPI 3.1, every route with its auth, the same-origin rule, the `x-concord-org` header, body limits and status codes. [`docs/api.html`](./docs/api.html) renders it; error bodies are in [`docs/API.md`](./docs/API.md).
 - [`docs/limits.md`](./docs/limits.md): the deliberate limits (fractions of the smallest unit in splits drop unless cash in lieu is configured; rate-limit and lockout counters live in memory and reset on restart, and each process has its own OAuth state secret — see [#695](https://github.com/useconcord/concord/issues/695)); [`docs/ROADMAP.md`](./docs/ROADMAP.md)
   says which are next to fall.
 - [`docs/baselines.md`](./docs/baselines.md): opening balances (baselines), Horizon paging, per-holder cutoffs, and blind spots.
