@@ -59,6 +59,7 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- Release tags publish a `linux/amd64` + `linux/arm64` container image to `ghcr.io/useconcord/concord` with OCI labels, an SBOM and a provenance attestation.
 - A sign-off note or corporate action you were typing when your session expired is back in its form
   after you sign in again (#834). Drafts stay in that browser tab, are deleted when you save, cancel
   the action form or sign out, and are never shown to another person who signs in.
