@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # Build everything with the full toolchain.
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
-RUN corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY services/api/package.json services/api/
@@ -15,7 +15,7 @@ COPY apps apps
 RUN pnpm build
 
 # Run with only what the server needs: its production dependencies and the built output.
-FROM node:24-slim
+FROM node:26-slim
 # OCI labels. The release workflow passes VERSION and REVISION, so `docker inspect` on a published
 # image shows the tag and commit it was built from; a local build says "dev" and "unknown".
 ARG VERSION=dev
@@ -29,7 +29,7 @@ LABEL org.opencontainers.image.title="Concord" \
       org.opencontainers.image.revision="${REVISION}"
 WORKDIR /app
 ENV NODE_ENV=production
-RUN corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY services/api/package.json services/api/
