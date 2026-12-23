@@ -12,6 +12,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { download, type Issue, type Network } from "./api";
 import { isMessageKey, t } from "./messages";
 
@@ -713,6 +714,108 @@ export function Figures({ items }: { items: Array<{ label: string; value: ReactN
 
 export function TableWrap({ children }: { children: ReactNode }) {
   return <div className="overflow-x-auto rounded border border-line bg-surface">{children}</div>;
+}
+
+/** Lists longer than this mount only the rows in view. Shorter ones render as a plain table. */
+export const WINDOW_AFTER_ROWS = 100;
+const ROW_HEIGHT = 44;
+const VIEWPORT_HEIGHT = 480;
+const OVERSCAN = 8;
+
+/** True while the page is being printed, when every row has to be on the paper. */
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const on = () => flushSync(() => setPrinting(true));
+    const off = () => setPrinting(false);
+    window.addEventListener("beforeprint", on);
+    window.addEventListener("afterprint", off);
+    return () => {
+      window.removeEventListener("beforeprint", on);
+      window.removeEventListener("afterprint", off);
+    };
+  }, []);
+  return printing;
+}
+
+/**
+ * A table for long lists (holdings, positions, entitlements, events). Past WINDOW_AFTER_ROWS
+ * only the rows in view are in the DOM, under a header that stays put, in a box that the
+ * keyboard can scroll.
+ */
+export function PagedTable<T>({
+  head,
+  rows,
+  rowKey,
+  renderRow,
+  label,
+}: {
+  /** The header cells. */
+  head: ReactNode;
+  rows: T[];
+  rowKey: (row: T) => string;
+  /** The cells of one row. */
+  renderRow: (row: T) => ReactNode;
+  label: string;
+}) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const printing = usePrinting();
+  const windowed = !printing && rows.length > WINDOW_AFTER_ROWS;
+  const size = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + OVERSCAN * 2;
+  // Clamped so that filtering a list while scrolled far down it never leaves the box empty.
+  const start = windowed
+    ? Math.max(0, Math.min(Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN, rows.length - size))
+    : 0;
+  const end = windowed ? Math.min(rows.length, start + size) : rows.length;
+  const spacer = (height: number) =>
+    height > 0 && (
+      <tr aria-hidden="true">
+        <td colSpan={100} style={{ height, padding: 0, border: 0 }} />
+      </tr>
+    );
+
+  const table = (
+    <table
+      className={`tbl ${windowed ? "whitespace-nowrap [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-surface" : ""}`}
+      aria-rowcount={windowed ? rows.length + 1 : undefined}
+    >
+      <thead>
+        <tr>{head}</tr>
+      </thead>
+      <tbody>
+        {spacer(start * ROW_HEIGHT)}
+        {rows.slice(start, end).map((row, i) => (
+          <tr
+            key={rowKey(row)}
+            aria-rowindex={windowed ? start + i + 2 : undefined}
+            style={windowed ? { height: ROW_HEIGHT } : undefined}
+          >
+            {renderRow(row)}
+          </tr>
+        ))}
+        {spacer((rows.length - end) * ROW_HEIGHT)}
+      </tbody>
+    </table>
+  );
+
+  if (!windowed) return <TableWrap>{table}</TableWrap>;
+  return (
+    <div className="flex flex-col gap-1">
+      <div
+        className="overflow-auto rounded border border-line bg-surface"
+        style={{ maxHeight: VIEWPORT_HEIGHT }}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        tabIndex={0}
+        role="region"
+        aria-label={label}
+      >
+        {table}
+      </div>
+      <p className="text-xs text-muted">
+        {rows.length} rows. Only the rows in view are loaded, so your browser's find-in-page cannot see the others.
+      </p>
+    </div>
+  );
 }
 
 /** Mirrored from services/api/src/api.ts (10 MiB upload limit). */

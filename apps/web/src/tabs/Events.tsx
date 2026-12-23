@@ -1,7 +1,7 @@
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AssetSummary, type ChainEvent } from "../api";
-import { Addr, Button, Empty, ErrorNote, Field, Skeleton, TableWrap, Tx, Units, inputClass, localToIso, when } from "../ui";
+import { PagedTable, Addr, Button, Empty, ErrorNote, Field, Skeleton, Tx, Units, inputClass, localToIso, when } from "../ui";
 
 const KINDS: Array<[string, string]> = [
   ["", "All events"],
@@ -143,36 +143,35 @@ export function Events({ asset }: { asset: AssetSummary }) {
       )}
       {visible && visible.length > 0 && (
         <div aria-busy={busy} className={busy ? "opacity-50 transition-opacity" : "transition-opacity"}>
-          <TableWrap>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Closed</th>
-                  <th className="r">Ledger</th>
-                  <th>Event</th>
-                  <th>From</th>
-                  <th>To</th>
-                  <th className="r">Units</th>
-                  <th>Transaction</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((e) => (
-                  <tr key={e.id}>
-                    <td className="whitespace-nowrap text-[13px]">{when(e.closedAt)}</td>
-                    <td className="r num">{e.ledger}</td>
-                    <td className="text-[13px]">{describe(e)}</td>
-                    <td>{e.from && <Addr value={e.from} />}</td>
-                    <td>{e.to && <Addr value={e.to} />}</td>
-                    <td className="r">{e.units !== null && <Units value={e.units} />}</td>
-                    <td>
-                      <Tx hash={e.txHash} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
+          <PagedTable
+            label="Events"
+            rows={visible}
+            rowKey={(e) => e.id}
+            head={
+              <>
+                <th>Closed</th>
+                <th className="r">Ledger</th>
+                <th>Event</th>
+                <th>From</th>
+                <th>To</th>
+                <th className="r">Units</th>
+                <th>Transaction</th>
+              </>
+            }
+            renderRow={(e) => (
+              <>
+                <td className="whitespace-nowrap text-[13px]">{when(e.closedAt)}</td>
+                <td className="r num">{e.ledger}</td>
+                <td className="text-[13px]">{describe(e)}</td>
+                <td>{e.from && <Addr value={e.from} />}</td>
+                <td>{e.to && <Addr value={e.to} />}</td>
+                <td className="r">{e.units !== null && <Units value={e.units} />}</td>
+                <td>
+                  <Tx hash={e.txHash} />
+                </td>
+              </>
+            )}
+          />
         </div>
       )}
       {more && rows && (

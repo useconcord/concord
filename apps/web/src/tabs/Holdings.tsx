@@ -13,12 +13,12 @@ import {
   Notice,
   Skeleton,
   StatusBadge,
-  TableWrap,
   Units,
   inputClass,
   localToIso,
   useLoad,
   when,
+  PagedTable,
 } from "../ui";
 
 type HoldingSort = "units" | "share" | "status";
@@ -162,65 +162,64 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
                   {visibleHolders.length} of {data.holders.length} holders
                 </span>
               </div>
-              <TableWrap>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Address</th>
-                      <th className="r" aria-sort={ariaSort("units")}>
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("units")}
-                        >
-                          Units{sortArrow("units")}
-                        </button>
-                      </th>
-                      <th className="r" aria-sort={ariaSort("share")}>
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("share")}
-                        >
-                          Share{sortArrow("share")}
-                        </button>
-                      </th>
-                      <th aria-sort={ariaSort("status")}>
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("status")}
-                        >
-                          Status{sortArrow("status")}
-                        </button>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleHolders.map((h) => (
-                      <tr key={h.address}>
-                        <td>
-                          <span className="flex items-center gap-2">
-                            <Addr value={h.address} />
-                            {h.ignored && <Badge tone="neutral">Off register</Badge>}
-                          </span>
-                        </td>
-                        <td className="r">
-                          <Units value={h.units} />
-                        </td>
-                        <td className="r num">{h.share.toFixed(2)}%</td>
-                        <td>
-                          {h.status ? (
-                            <StatusBadge status={h.status} />
-                          ) : (
-                            <span className="text-xs text-muted">Not seen</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
+              <PagedTable
+                label="Holders"
+                rows={visibleHolders}
+                rowKey={(h) => h.address}
+                head={
+                  <>
+                    <th>Address</th>
+                    <th className="r" aria-sort={ariaSort("units")}>
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("units")}
+                      >
+                        Units{sortArrow("units")}
+                      </button>
+                    </th>
+                    <th className="r" aria-sort={ariaSort("share")}>
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("share")}
+                      >
+                        Share{sortArrow("share")}
+                      </button>
+                    </th>
+                    <th aria-sort={ariaSort("status")}>
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("status")}
+                      >
+                        Status{sortArrow("status")}
+                      </button>
+                    </th>
+                  </>
+                }
+                renderRow={(h) => (
+                  <>
+                    <td>
+                      <span className="flex items-center gap-2">
+                        <Addr value={h.address} />
+                        {h.ignored && <Badge tone="neutral">Off register</Badge>}
+                      </span>
+                    </td>
+                    <td className="r">
+                      <Units value={h.units} />
+                    </td>
+                    <td className="r num">{h.share.toFixed(2)}%</td>
+                    <td>
+                      {h.status ? (
+                        <StatusBadge status={h.status} />
+                      ) : (
+                        <span className="text-xs text-muted">Not seen</span>
+                      )}
+                    </td>
+                  </>
+                )}
+              />
             </div>
           )}
         </>

@@ -41,6 +41,7 @@ import {
   useAction,
   useLoad,
   when,
+  PagedTable,
 } from "../ui";
 
 export async function sha256Utf8(text: string): Promise<string> {
@@ -1066,76 +1067,75 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                 {onlyBreaks && !onlyStatusMismatch && !q ? "No unmatched positions." : "No matching positions."}
               </p>
             ) : (
-              <TableWrap>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("address")}
-                        >
-                          Address{sortArrow("address")}
-                        </button>
-                      </th>
-                      <th>Register holders</th>
-                      <th className="r">
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("chain")}
-                        >
-                          Chain{sortArrow("chain")}
-                        </button>
-                      </th>
-                      <th className="r">
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("register")}
-                        >
-                          Register{sortArrow("register")}
-                        </button>
-                      </th>
-                      <th className="r">
-                        <button
-                          type="button"
-                          className="font-medium hover:underline"
-                          onClick={() => toggleSort("diff")}
-                        >
-                          Difference{sortArrow("diff")}
-                        </button>
-                      </th>
-                      <th>Chain status</th>
-                      <th>Register status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((l) => (
-                      <tr key={l.address}>
-                        <td>
-                          <Addr value={l.address} />
-                        </td>
-                        <td className="text-[13px]">
-                          {l.holderIds.join(", ") || <span className="text-muted">none</span>}
-                        </td>
-                        <td className="r">
-                          <Units value={l.chainUnits} />
-                        </td>
-                        <td className="r">
-                          <Units value={l.registerUnits} />
-                        </td>
-                        <td className="r">
-                          <Units value={l.difference} signed />
-                        </td>
-                        <td>{l.chainStatus && <StatusBadge status={l.chainStatus} />}</td>
-                        <td>{l.registerStatus && <StatusBadge status={l.registerStatus} />}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
+              <PagedTable
+                label="Positions"
+                rows={lines}
+                rowKey={(l) => l.address}
+                head={
+                  <>
+                    <th>
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("address")}
+                      >
+                        Address{sortArrow("address")}
+                      </button>
+                    </th>
+                    <th>Register holders</th>
+                    <th className="r">
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("chain")}
+                      >
+                        Chain{sortArrow("chain")}
+                      </button>
+                    </th>
+                    <th className="r">
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("register")}
+                      >
+                        Register{sortArrow("register")}
+                      </button>
+                    </th>
+                    <th className="r">
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("diff")}
+                      >
+                        Difference{sortArrow("diff")}
+                      </button>
+                    </th>
+                    <th>Chain status</th>
+                    <th>Register status</th>
+                  </>
+                }
+                renderRow={(l) => (
+                  <>
+                    <td>
+                      <Addr value={l.address} />
+                    </td>
+                    <td className="text-[13px]">
+                      {l.holderIds.join(", ") || <span className="text-muted">none</span>}
+                    </td>
+                    <td className="r">
+                      <Units value={l.chainUnits} />
+                    </td>
+                    <td className="r">
+                      <Units value={l.registerUnits} />
+                    </td>
+                    <td className="r">
+                      <Units value={l.difference} signed />
+                    </td>
+                    <td>{l.chainStatus && <StatusBadge status={l.chainStatus} />}</td>
+                    <td>{l.registerStatus && <StatusBadge status={l.registerStatus} />}</td>
+                  </>
+                )}
+              />
             )}
             <p className="num break-all text-xs text-muted">Register file sha256 {r.registerSha256}</p>
           </Section>

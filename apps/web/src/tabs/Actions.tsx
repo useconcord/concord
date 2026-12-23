@@ -24,6 +24,7 @@ import {
   useAction,
   useLoad,
   when,
+  PagedTable,
 } from "../ui";
 
 interface ActionPreviewResult {
@@ -448,28 +449,27 @@ function SnapshotSection({ assetCode, action }: { assetCode: string; action: Act
                 {visible.length} of {holders.length} holders
               </span>
             </div>
-            <TableWrap>
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    <th>Holder</th>
-                    <th className="r">Units</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((h) => (
-                    <tr key={h.address}>
-                      <td>
-                        <Addr value={h.address} />
-                      </td>
-                      <td className="r">
-                        <Units value={h.units} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
+            <PagedTable
+              label="Holders"
+              rows={visible}
+              rowKey={(h) => h.address}
+              head={
+                <>
+                  <th>Holder</th>
+                  <th className="r">Units</th>
+                </>
+              }
+              renderRow={(h) => (
+                <>
+                  <td>
+                    <Addr value={h.address} />
+                  </td>
+                  <td className="r">
+                    <Units value={h.units} />
+                  </td>
+                </>
+              )}
+            />
           </div>
         ))}
     </Section>
@@ -721,52 +721,51 @@ function Detail({
             {res.lines.length === 0 && (
               <p className="text-[13px] text-muted">Nobody held units at the record time, so nothing was due.</p>
             )}
-            <TableWrap>
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    <th>Holder</th>
-                    <th className="r">Record holding</th>
-                    <th className="r">Expected</th>
-                    <th className="r">Observed</th>
-                    <th className="r">Difference</th>
-                    <th>Result</th>
-                    <th>Transactions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {res.lines.map((l) => (
-                    <tr key={l.address}>
-                      <td>
-                        <Addr value={l.address} />
-                      </td>
-                      <td className="r">
-                        <Units value={l.basis} />
-                      </td>
-                      <td className="r">
-                        <Units value={l.expected} />
-                      </td>
-                      <td className="r">
-                        <Units value={l.observed} />
-                      </td>
-                      <td className="r">
-                        <Units value={l.difference} signed />
-                      </td>
-                      <td>
-                        <StatusBadge status={l.status} />
-                      </td>
-                      <td>
-                        <span className="flex flex-wrap gap-2">
-                          {l.txHashes.map((h) => (
-                            <Tx key={h} hash={h} />
-                          ))}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
+            <PagedTable
+              label="Entitlements"
+              rows={res.lines}
+              rowKey={(l) => l.address}
+              head={
+                <>
+                  <th>Holder</th>
+                  <th className="r">Record holding</th>
+                  <th className="r">Expected</th>
+                  <th className="r">Observed</th>
+                  <th className="r">Difference</th>
+                  <th>Result</th>
+                  <th>Transactions</th>
+                </>
+              }
+              renderRow={(l) => (
+                <>
+                  <td>
+                    <Addr value={l.address} />
+                  </td>
+                  <td className="r">
+                    <Units value={l.basis} />
+                  </td>
+                  <td className="r">
+                    <Units value={l.expected} />
+                  </td>
+                  <td className="r">
+                    <Units value={l.observed} />
+                  </td>
+                  <td className="r">
+                    <Units value={l.difference} signed />
+                  </td>
+                  <td>
+                    <StatusBadge status={l.status} />
+                  </td>
+                  <td>
+                    <span className="flex flex-wrap gap-2">
+                      {l.txHashes.map((h) => (
+                        <Tx key={h} hash={h} />
+                      ))}
+                    </span>
+                  </td>
+                </>
+              )}
+            />
           </Section>
         </>
       )}
