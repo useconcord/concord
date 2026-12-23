@@ -3,7 +3,7 @@
 # Build everything with the full toolchain.
 FROM node:26-slim AS build
 WORKDIR /app
-RUN corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY services/api/package.json services/api/
@@ -29,7 +29,7 @@ LABEL org.opencontainers.image.title="Concord" \
       org.opencontainers.image.revision="${REVISION}"
 WORKDIR /app
 ENV NODE_ENV=production
-RUN corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY services/api/package.json services/api/
