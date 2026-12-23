@@ -1,5 +1,5 @@
 import { ArrowsClockwise, GearSix, SignOut } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   DIFFERENT_WORKSPACE,
   api,
@@ -10,17 +10,10 @@ import {
 } from "./api";
 import { EphemeralNotice, Invite, Reset, SignIn, SignUp, googleError } from "./Auth";
 import { Overview } from "./Overview";
-import { Settings } from "./Settings";
 import { SessionProvider, useMe, useSession } from "./session";
 import { focusRouteContent } from "./navigationFocus";
 import { TABS, useRoute, type Route, type TabKey } from "./route";
 import { APP_TITLE, routeDocumentTitle, useDocumentTitle } from "./title";
-import { Actions } from "./tabs/Actions";
-import { Controls } from "./tabs/Controls";
-import { Events } from "./tabs/Events";
-import { Export } from "./tabs/Export";
-import { Holdings } from "./tabs/Holdings";
-import { Reconciliation } from "./tabs/Reconciliation";
 import {
   Addr,
   Badge,
@@ -46,6 +39,16 @@ import {
   writeStoredTimeZone,
   type TimeZoneMode,
 } from "./ui";
+
+// The signed-out page needs none of these, so they load when first opened. This keeps the
+// first download inside the script budget in lighthouserc.json.
+const Settings = lazy(() => import("./Settings").then((m) => ({ default: m.Settings })));
+const Actions = lazy(() => import("./tabs/Actions").then((m) => ({ default: m.Actions })));
+const Controls = lazy(() => import("./tabs/Controls").then((m) => ({ default: m.Controls })));
+const Events = lazy(() => import("./tabs/Events").then((m) => ({ default: m.Events })));
+const Export = lazy(() => import("./tabs/Export").then((m) => ({ default: m.Export })));
+const Holdings = lazy(() => import("./tabs/Holdings").then((m) => ({ default: m.Holdings })));
+const Reconciliation = lazy(() => import("./tabs/Reconciliation").then((m) => ({ default: m.Reconciliation })));
 
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
 
@@ -544,52 +547,54 @@ function Shell({ route }: { route: Route }) {
             <Notice>Testnet is a practice network. Nothing on these pages is a real security or a real holder.</Notice>
           )}
           <ErrorBoundary key={`${route.page}-${route.assetId ?? ""}-${route.tab}`}>
-            {route.page === "settings" ? (
-              <Settings query={route.query} />
-            ) : (
-              <>
-                {error && <ErrorNote message={data ? `Figures may be out of date. ${error}` : error} />}
-                {!data && !error && <Skeleton rows={8} />}
-                {data && route.page !== "asset" && <Overview assets={shown} network={network} onChange={reload} />}
-                {data && route.page === "asset" && !asset && (
-                  <div className="flex flex-col items-start gap-3">
-                    <ErrorNote message="This workspace is not watching that asset." />
-                    <a href="#/" className="text-[13px] font-medium text-accent hover:underline">
-                      All assets
-                    </a>
-                  </div>
-                )}
-                {asset && (
-                  <>
-                    <AssetHeader key={asset.id} asset={asset} onChange={reload} />
-                    <nav aria-label="Sections" className="flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--line)]">
-                      {TABS.map(([key, label]) => {
-                        const n = badge(asset, key);
-                        const active = key === route.tab;
-                        return (
-                          <a
-                            key={key}
-                            href={`#/a/${asset.id}/${key}`}
-                            aria-label={n > 0 ? `${label}, ${n} open ${n === 1 ? "break" : "breaks"}` : undefined}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-[13px] transition-colors duration-150 ${active ? "border-accent font-medium text-text" : "border-transparent text-muted hover:text-text"}`}
-                          >
-                            {label}
-                            {n > 0 && <Badge tone="bad">{n}</Badge>}
-                          </a>
-                        );
-                      })}
-                    </nav>
-                    {route.tab === "reconciliation" && <Reconciliation key={asset.id} asset={asset} onChange={reload} />}
-                    {route.tab === "holdings" && <Holdings key={asset.id} asset={asset} />}
-                    {route.tab === "actions" && <Actions key={asset.id} asset={asset} assets={shown} onChange={reload} />}
-                    {route.tab === "controls" && <Controls key={asset.id} asset={asset} onChange={reload} />}
-                    {route.tab === "events" && <Events key={asset.id} asset={asset} />}
-                    {route.tab === "export" && <Export key={asset.id} asset={asset} />}
-                  </>
-                )}
-              </>
-            )}
+            <Suspense fallback={<Skeleton rows={8} />}>
+              {route.page === "settings" ? (
+                <Settings query={route.query} />
+              ) : (
+                <>
+                  {error && <ErrorNote message={data ? `Figures may be out of date. ${error}` : error} />}
+                  {!data && !error && <Skeleton rows={8} />}
+                  {data && route.page !== "asset" && <Overview assets={shown} network={network} onChange={reload} />}
+                  {data && route.page === "asset" && !asset && (
+                    <div className="flex flex-col items-start gap-3">
+                      <ErrorNote message="This workspace is not watching that asset." />
+                      <a href="#/" className="text-[13px] font-medium text-accent hover:underline">
+                        All assets
+                      </a>
+                    </div>
+                  )}
+                  {asset && (
+                    <>
+                      <AssetHeader key={asset.id} asset={asset} onChange={reload} />
+                      <nav aria-label="Sections" className="flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--line)]">
+                        {TABS.map(([key, label]) => {
+                          const n = badge(asset, key);
+                          const active = key === route.tab;
+                          return (
+                            <a
+                              key={key}
+                              href={`#/a/${asset.id}/${key}`}
+                              aria-label={n > 0 ? `${label}, ${n} open ${n === 1 ? "break" : "breaks"}` : undefined}
+                              aria-current={active ? "page" : undefined}
+                              className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-[13px] transition-colors duration-150 ${active ? "border-accent font-medium text-text" : "border-transparent text-muted hover:text-text"}`}
+                            >
+                              {label}
+                              {n > 0 && <Badge tone="bad">{n}</Badge>}
+                            </a>
+                          );
+                        })}
+                      </nav>
+                      {route.tab === "reconciliation" && <Reconciliation key={asset.id} asset={asset} onChange={reload} />}
+                      {route.tab === "holdings" && <Holdings key={asset.id} asset={asset} />}
+                      {route.tab === "actions" && <Actions key={asset.id} asset={asset} assets={shown} onChange={reload} />}
+                      {route.tab === "controls" && <Controls key={asset.id} asset={asset} onChange={reload} />}
+                      {route.tab === "events" && <Events key={asset.id} asset={asset} />}
+                      {route.tab === "export" && <Export key={asset.id} asset={asset} />}
+                    </>
+                  )}
+                </>
+              )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

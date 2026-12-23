@@ -88,6 +88,13 @@ Currently, Concord tracks the latest commit on `main` (`SECURITY.md#L45`), and d
      delete the release (not the tag) first, or `gh release create` will refuse.
    - Check a release the way operators do: download the archive and `SHA256SUMS` into one folder, extract, and run
      `sha256sum --check SHA256SUMS` (see [`SECURITY.md`](../SECURITY.md#verifying-a-release)).
+   - The same run pushes a `linux/amd64` + `linux/arm64` image to `ghcr.io/useconcord/concord`, tagged with the
+     version (`1.2.3`), and for stable tags also `1.2` and `latest`. It carries OCI `source`, `version`, `revision`
+     and `licenses` labels, an SPDX SBOM and a provenance attestation. Check it with
+     `docker pull ghcr.io/useconcord/concord:X.Y.Z`, `docker inspect` (labels) and
+     `docker buildx imagetools inspect ghcr.io/useconcord/concord:X.Y.Z --format '{{ json .SBOM }}'`.
+     The first push creates the package as private: make it public once under the organization's
+     **Packages** settings.
 
 ---
 

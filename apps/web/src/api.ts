@@ -128,12 +128,14 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
 }
 
 /** Downloads go through fetch so a failure can be shown in place instead of on a blank page. */
-export async function download(path: string, fallbackName: string): Promise<void> {
+export async function download(path: string, fallbackName: string): Promise<string> {
   const org = shownOrg;
   const res = await fetch(`/api${path}`, { headers: headers(false), credentials: "same-origin" });
   if (!res.ok) throw await failure(res, "Download failed", path, org);
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
+  const bytes = await res.arrayBuffer();
+  const type = res.headers.get("content-type") ?? "application/octet-stream";
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -146,6 +148,7 @@ export async function download(path: string, fallbackName: string): Promise<void
     // Keep the URL alive long enough for the download to start.
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
+  return new TextDecoder().decode(bytes);
 }
 
 export type Network = "mainnet" | "testnet";

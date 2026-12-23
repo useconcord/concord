@@ -37,14 +37,14 @@ at your own RPC provider.
 
 ## Where changes go
 
-| You are changing                                            | Look in                                                | Tests                               |
-| ----------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------- |
-| How holdings, breaks, entitlements or controls are computed | `packages/core/src`                                    | `packages/core/test/core.test.ts`   |
-| Reading the ledger (RPC events, Horizon opening balances)   | `services/api/src/chain.ts`                            | `services/api/test`                 |
-| Workspaces, sign-in, sessions, rate limits                  | `services/api/src/{auth,auth-api,tenants,security}.ts` | `services/api/test/tenancy.test.ts` |
-| HTTP routes, CLI, orchestration                             | `services/api/src/{api,cli,concord}.ts`                | `services/api/test/service.test.ts` |
-| Database tables                                             | `services/api/src/schema.ts`                           | add a migration, see below          |
-| The dashboard                                               | `apps/web/src`                                         | none yet; check it in a browser     |
+| You are changing                                            | Look in                                                | Tests                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------- |
+| How holdings, breaks, entitlements or controls are computed | `packages/core/src`                                    | `packages/core/test/core.test.ts`         |
+| Reading the ledger (RPC events, Horizon opening balances)   | `services/api/src/chain.ts`                            | `services/api/test`                       |
+| Workspaces, sign-in, sessions, rate limits                  | `services/api/src/{auth,auth-api,tenants,security}.ts` | `services/api/test/tenancy.test.ts`       |
+| HTTP routes, CLI, orchestration                             | `services/api/src/{api,cli,concord}.ts`                | `services/api/test/service.test.ts`       |
+| Database tables                                             | `services/api/src/schema.ts`                           | add a migration, see below                |
+| The dashboard                                               | `apps/web/src`                                         | `apps/web/src/*.test.tsx`, `apps/web/e2e` |
 
 ### Where the tests live
 
@@ -56,6 +56,36 @@ at your own RPC provider.
 - `services/api/test/tenancy.test.ts` covers workspaces, sign-in, sessions and rate limits.
 - `services/api/test/helpers.ts` holds the shared fakes (`FakeChain`, `memoryStore`). Add new
   fakes there rather than copying them into a test file.
+- `apps/web/e2e` holds the Playwright browser tests. They drive the built dashboard against the
+  real API over in-memory databases and `FakeChain`, served by one local process, so nothing
+  leaves the machine. See [Browser tests](#browser-tests).
+
+### Browser tests
+
+Build the dashboard, then run the suite (Chromium through the installed Chrome, no network):
+
+```sh
+pnpm --filter @concord/web build
+pnpm --filter @concord/web e2e
+```
+
+Playwright starts `services/api/test/e2e-server.ts`: the API from `harness()` with a scripted
+`FakeChain`, plus `apps/web/dist` on the same origin. Locally it reuses a server already
+listening on `E2E_PORT` (default 4402), so stop an old one after changing the server.
+
+The server has test-only routes under `/__e2e__/`:
+
+- `GET /__e2e__/fixtures`: the seeded asset ids, holders and register files a spec needs.
+- `POST /__e2e__/chain/events` with `{ assetId, kind, amount, to?, from?, ledger? }`: push one
+  event onto the chain (`amount` is a string of base units, `ledger` defaults to the next one,
+  and the chain head moves up to it). The dashboard sees it on the asset's next sync.
+- `POST /__e2e__/chain/advance` with `{ ledgers }`, and `GET /__e2e__/chain`: close empty
+  ledgers, and read the chain head.
+
+These routes live in `services/api/test/e2e-control.ts`. The production build compiles only
+`services/api/src`, and `e2e-control.test.ts` fails if anything under `src/` imports or routes
+them. Give each spec its own seeded asset when it changes the chain, because every spec in a run
+shares one server.
 
 ## Rules that are easy to break
 
