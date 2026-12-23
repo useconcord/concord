@@ -1,12 +1,20 @@
 import { ArrowsClockwise, GearSix, SignOut } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { api, type AssetSummary, type Network, type Overview as OverviewData } from "./api";
+import {
+  DIFFERENT_WORKSPACE,
+  api,
+  isDifferentWorkspace,
+  type AssetSummary,
+  type Network,
+  type Overview as OverviewData,
+} from "./api";
 import { EphemeralNotice, Invite, Reset, SignIn, SignUp, googleError } from "./Auth";
 import { Overview } from "./Overview";
 import { Settings } from "./Settings";
 import { SessionProvider, useMe, useSession } from "./session";
 import { focusRouteContent } from "./navigationFocus";
 import { TABS, useRoute, type Route, type TabKey } from "./route";
+import { APP_TITLE, routeDocumentTitle, useDocumentTitle } from "./title";
 import { Actions } from "./tabs/Actions";
 import { Controls } from "./tabs/Controls";
 import { Events } from "./tabs/Events";
@@ -17,8 +25,11 @@ import {
   Addr,
   Badge,
   Button,
+  DisplayPrefsContext,
+  DEFAULT_EXPLORER_URL,
   ErrorBoundary,
   ErrorNote,
+  ExplorerContext,
   Field,
   NetworkContext,
   Notice,
@@ -26,8 +37,14 @@ import {
   Skeleton,
   Units,
   inputClass,
+  readStoredLocaleNumbers,
+  readStoredTimeZone,
+  setDisplayTimeZone,
   useAction,
   when,
+  writeStoredLocaleNumbers,
+  writeStoredTimeZone,
+  type TimeZoneMode,
 } from "./ui";
 
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
@@ -270,9 +287,39 @@ function formatAgo(ms: number): string {
   return `${Math.floor(min / 60)}h ago`;
 }
 
+/** Shown over the page once the session is in another workspace, where nothing on it can work any more. */
+function DifferentWorkspace({ orgName, onReload }: { orgName: string; onReload: () => Promise<void> }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="different-workspace-title"
+      aria-describedby="different-workspace-detail"
+      className="fixed inset-x-0 top-0 z-20 border-b border-line bg-surface px-4 py-3"
+    >
+      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <p id="different-workspace-title" className="text-[13px] font-medium">
+            You switched workspace in another tab
+          </p>
+          <p id="different-workspace-detail" className="text-[13px] text-muted">
+            This tab still shows {orgName} and has stopped updating. Reload to continue. Anything not saved here will be
+            lost.
+          </p>
+          {error && <ErrorNote message={error} />}
+        </div>
+        <Button variant="primary" busy={busy} autoFocus onClick={() => void run(onReload)}>
+          Reload
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function Shell({ route }: { route: Route }) {
   const me = useMe();
-  const { config, network, setNetwork, signOut } = useSession();
+  const { adopt, config, network, setNetwork, signOut } = useSession();
+  const [stale, setStale] = useState(false);
   const [data, setData] = useState<OverviewData>();
   const [error, setError] = useState<string>();
   const [tick, setTick] = useState(0);
@@ -280,7 +327,30 @@ function Shell({ route }: { route: Route }) {
   const [lastUpdated, setLastUpdated] = useState<number>();
   const [failCount, setFailCount] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [timeZone, setTimeZoneState] = useState<TimeZoneMode>(() => {
+    const initial = readStoredTimeZone();
+    setDisplayTimeZone(initial);
+    return initial;
+  });
+  const [localeNumbers, setLocaleNumbersState] = useState<boolean>(readStoredLocaleNumbers);
   const reload = () => setTick((t) => t + 1);
+
+  const changeTimeZone = (next: TimeZoneMode) => {
+    setDisplayTimeZone(next);
+    setTimeZoneState(next);
+    writeStoredTimeZone(next);
+  };
+
+  const changeLocaleNumbers = (next: boolean) => {
+    setLocaleNumbersState(next);
+    writeStoredLocaleNumbers(next);
+  };
+
+  useEffect(() => {
+    const on = () => setStale(true);
+    addEventListener(DIFFERENT_WORKSPACE, on);
+    return () => removeEventListener(DIFFERENT_WORKSPACE, on);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -295,7 +365,8 @@ function Shell({ route }: { route: Route }) {
         setFailCount(0);
       })
       .catch((e: Error) => {
-        if (!live) return;
+        // The banner says it, once and with a way out.
+        if (!live || isDifferentWorkspace(e)) return;
         setError(e.message);
         setFailCount((n) => n + 1);
       })
@@ -317,9 +388,10 @@ function Shell({ route }: { route: Route }) {
   // and look more often while an asset is still being read for the first time.
   const settling = data?.assets.some((a) => a.state === "indexing") ?? false;
   useEffect(() => {
+    if (stale) return;
     const id = setInterval(reload, settling ? 4_000 : 30_000);
     return () => clearInterval(id);
-  }, [settling]);
+  }, [settling, stale]);
 
   // After signing in, the address still names the sign-in page.
   useEffect(() => {
@@ -336,34 +408,71 @@ function Shell({ route }: { route: Route }) {
   }, [route.assetId, assetNetwork, setNetwork]);
 
   const shown = data?.assets.filter((a) => a.network === network) ?? [];
+  useDocumentTitle(routeDocumentTitle(route, asset, shown));
   const badge = (a: AssetSummary, key: TabKey) =>
     key === "reconciliation" ? a.openBreaks.reconciliation : key === "controls" ? a.openBreaks.controls : key === "actions" ? a.openBreaks.actions : 0;
   const link = (active: boolean) =>
     `whitespace-nowrap rounded px-2 py-1.5 text-[13px] transition-colors duration-150 ${active ? "bg-sunken font-medium" : "text-muted hover:bg-sunken hover:text-text"}`;
 
   return (
-    <NetworkContext.Provider value={asset?.network ?? network}>
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
-        Skip to content
-      </a>
-      <div className="mx-auto grid min-h-[100dvh] max-w-[1400px] grid-cols-1 md:grid-cols-[232px_1fr]">
-        <aside className="flex flex-col gap-4 border-b border-line px-4 py-4 md:border-b-0 md:border-r md:py-6">
-          <div className="flex items-center justify-between gap-2">
-            <a href="#/" className="text-base font-semibold tracking-tight">
-              Concord
-            </a>
-            {config.networks.length > 1 && (
+    <ExplorerContext.Provider value={config.explorerUrl || DEFAULT_EXPLORER_URL}>
+    <DisplayPrefsContext.Provider value={{ timeZone, localeNumbers }}>
+      <NetworkContext.Provider value={asset?.network ?? network}>
+        {stale && (
+          <DifferentWorkspace
+            orgName={me.org.name}
+            onReload={async () => {
+              // Another workspace, or none, replaces this whole screen. The same one, switched back to
+              // meanwhile, carries on from here.
+              await adopt();
+              setStale(false);
+              reload();
+            }}
+          />
+        )}
+        <a href="#main" inert={stale} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
+          Skip to content
+        </a>
+        <div
+          inert={stale}
+          className={`mx-auto grid min-h-[100dvh] max-w-[1400px] grid-cols-1 md:grid-cols-[232px_1fr] ${stale ? "opacity-50" : ""}`}
+        >
+          <aside className="flex flex-col gap-4 border-b border-line px-4 py-4 md:border-b-0 md:border-r md:py-6">
+            <div className="flex items-center justify-between gap-2">
+              <a href="#/" className="text-base font-semibold tracking-tight">
+                Concord
+              </a>
+              {config.networks.length > 1 && (
+                <Segmented
+                  label="Network"
+                  value={network}
+                  options={config.networks.map((n) => ({ value: n, label: NETWORK_LABEL[n] }))}
+                  onChange={(next) => {
+                    setNetwork(next);
+                    if (route.page === "asset") location.hash = "#/";
+                  }}
+                />
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <Segmented
-                label="Network"
-                value={network}
-                options={config.networks.map((n) => ({ value: n, label: NETWORK_LABEL[n] }))}
-                onChange={(next) => {
-                  setNetwork(next);
-                  if (route.page === "asset") location.hash = "#/";
-                }}
+                label="Time zone"
+                value={timeZone}
+                options={[
+                  { value: "utc", label: "UTC" },
+                  { value: "local", label: "Local" },
+                ]}
+                onChange={changeTimeZone}
               />
-            )}
-          </div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted hover:text-text">
+                <input
+                  type="checkbox"
+                  checked={localeNumbers}
+                  onChange={(e) => changeLocaleNumbers(e.currentTarget.checked)}
+                />
+                <span>Locale numbers</span>
+              </label>
+            </div>
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className={failCount >= 2 ? "font-medium text-warn" : "text-muted"} role="status">
               {failCount >= 2
@@ -485,10 +594,13 @@ function Shell({ route }: { route: Route }) {
         </main>
       </div>
     </NetworkContext.Provider>
+    </DisplayPrefsContext.Provider>
+    </ExplorerContext.Provider>
   );
 }
 
 function Boot({ error }: { error?: string | undefined }) {
+  useDocumentTitle(APP_TITLE);
   return (
     <div className="mx-auto flex max-w-sm flex-col gap-4 px-4 pt-24">
       <p className="text-base font-semibold tracking-tight">Concord</p>

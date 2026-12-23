@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Break, type ChainEvent } from "./api";
+import { draftKey, readDraft, useKeepDraft } from "./drafts";
 import { isMessageKey, t } from "./messages";
 import { useRouteQuery } from "./route";
 import { useMe } from "./session";
 import {
   Addr,
+  Badge,
   Button,
   ErrorNote,
   Field,
@@ -23,6 +25,39 @@ import {
 function breakLabel(type: string): string {
   const key = `break.${type}`;
   return isMessageKey(key) ? t(key) : type;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Ages, in days, from which a break is tinted as ageing and then as stale. */
+export interface AgeThresholds {
+  warn: number;
+  bad: number;
+}
+export const AGE_THRESHOLDS: AgeThresholds = { warn: 3, bad: 7 };
+
+/**
+ * Whole UTC calendar days from first seen to the run's as-of time, to agree with the UTC date shown
+ * beside it. Never reads the viewer's clock, so an old run always shows the same ages.
+ */
+export function breakAgeDays(firstSeen: string | null | undefined, asOf: string | null | undefined): number | null {
+  if (!firstSeen || !asOf) return null;
+  const days = Math.floor(Date.parse(asOf) / DAY_MS) - Math.floor(Date.parse(firstSeen) / DAY_MS);
+  return Number.isNaN(days) ? null : Math.max(0, days);
+}
+
+export function ageTone(days: number, thresholds: AgeThresholds = AGE_THRESHOLDS): "neutral" | "warn" | "bad" {
+  if (days >= thresholds.bad) return "bad";
+  return days >= thresholds.warn ? "warn" : "neutral";
+}
+
+/** Oldest first when descending. Breaks without a date have no age and stay last either way. */
+function sortByAge(breaks: Break[], dir: "asc" | "desc"): Break[] {
+  return [...breaks].sort((a, b) => {
+    if (!a.firstSeen || !b.firstSeen) return Number(!a.firstSeen) - Number(!b.firstSeen);
+    const older = Date.parse(a.firstSeen) - Date.parse(b.firstSeen);
+    return dir === "desc" ? older : -older;
+  });
 }
 
 function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
@@ -120,7 +155,9 @@ function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
 
 function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDone: () => void }) {
   const me = useMe();
-  const [note, setNote] = useState(item.note ?? "");
+  const draft = draftKey("note", assetId, item.noteScope, item.key);
+  const [note, setNote] = useState(() => readDraft(draft)?.note ?? item.note ?? "");
+  const discardDraft = useKeepDraft(draft, { note }, { note: item.note ?? "" });
   const { busy, error, run } = useAction();
   // Who signed is taken from the session on the server; nothing typed here can change it.
   const save = (status: Break["status"]) =>
@@ -131,6 +168,7 @@ function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDo
         method: "PUT",
         body: { scope: item.noteScope, key: item.key, fingerprint: item.fingerprint, status, note },
       });
+      discardDraft();
       onDone();
     });
   return (
@@ -272,11 +310,16 @@ export function BreakTable({
   assetId,
   breaks,
   link,
+  asOf,
+  ageThresholds = AGE_THRESHOLDS,
   onChange,
 }: {
   assetId: string;
   breaks: Break[];
   link?: BreakLink;
+  /** The run's as-of time, which ages are counted to. Without it only the date is shown. */
+  asOf?: string;
+  ageThresholds?: AgeThresholds;
   onChange: () => void;
 }) {
   const [query, setQuery] = useRouteQuery();
@@ -287,8 +330,12 @@ export function BreakTable({
   useEffect(() => {
     table.current?.querySelector('[aria-expanded="true"]')?.scrollIntoView?.({ block: "center" });
   }, []);
+  // Unset keeps the order the server sent.
+  const [ageSort, setAgeSort] = useState<"asc" | "desc">();
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
-  const [bulkNote, setBulkNote] = useState("");
+  const bulkDraft = draftKey("shared-note", assetId, JSON.stringify(link ?? {}));
+  const [bulkNote, setBulkNote] = useState(() => readDraft(bulkDraft)?.note ?? "");
+  const discardBulkDraft = useKeepDraft(bulkDraft, { note: bulkNote }, { note: "" });
   const [bulkError, setBulkError] = useState<string>();
   const [bulkBusy, setBulkBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number }>();
@@ -299,6 +346,7 @@ export function BreakTable({
   const control = breaks.every((b) => b.scope === "control");
   // Control exceptions carry no first-seen date; an all-blank column says nothing.
   const firstSeen = breaks.some((b) => b.firstSeen);
+  const rows = ageSort ? sortByAge(breaks, ageSort) : breaks;
 
   // Intersect selection with currently rendered (filtered) breaks so select-all respects active filters.
   const selectedBreaks = breaks.filter((b) => selectedKeys.has(b.key));
@@ -356,6 +404,7 @@ export function BreakTable({
 
     setBulkBusy(false);
     setFailures(failed);
+    if (failed.length === 0) discardBulkDraft();
     if (succeededKeys.size > 0) {
       setSelectedKeys((prev) => {
         const next = new Set(prev);
@@ -463,19 +512,32 @@ export function BreakTable({
               {!control && <th className="r">{distribution ? "Expected" : "Chain"}</th>}
               {!control && <th className="r">{distribution ? "Observed" : "Register"}</th>}
               {!control && <th className="r">Difference</th>}
-              {firstSeen && <th>First seen</th>}
+              {firstSeen && (
+                <th aria-sort={ageSort ? (ageSort === "asc" ? "ascending" : "descending") : "none"}>
+                  <button
+                    type="button"
+                    title="Sort by age"
+                    className="font-medium hover:underline"
+                    onClick={() => setAgeSort(ageSort === "desc" ? "asc" : "desc")}
+                  >
+                    First seen{ageSort ? (ageSort === "asc" ? " ↑" : " ↓") : ""}
+                  </button>
+                </th>
+              )}
               <th>Status</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {breaks.map((b) => (
+            {rows.map((b) => (
               <BreakRow
                 key={b.key}
                 assetId={assetId}
                 item={b}
                 control={control}
                 firstSeen={firstSeen}
+                age={breakAgeDays(b.firstSeen, asOf)}
+                ageThresholds={ageThresholds}
                 selected={selectedKeys.has(b.key)}
                 onToggleSelect={() => toggleOne(b.key)}
                 selectDisabled={bulkBusy}
@@ -499,6 +561,8 @@ function BreakRow(props: {
   item: Break;
   control: boolean;
   firstSeen: boolean;
+  age: number | null;
+  ageThresholds: AgeThresholds;
   selected: boolean;
   onToggleSelect: () => void;
   selectDisabled: boolean;
@@ -506,7 +570,7 @@ function BreakRow(props: {
   onToggle: () => void;
   onDone: () => void;
 }) {
-  const { item: b, control } = props;
+  const { item: b, control, age } = props;
   return (
     <>
       <tr>
@@ -554,7 +618,14 @@ function BreakRow(props: {
           </td>
         )}
         {props.firstSeen && (
-          <td className="whitespace-nowrap text-[13px] text-muted">{b.firstSeen ? b.firstSeen.slice(0, 10) : ""}</td>
+          <td className="whitespace-nowrap text-[13px] text-muted">
+            {b.firstSeen && (
+              <span className="inline-flex items-center gap-2">
+                <span>{b.firstSeen.slice(0, 10)}</span>
+                {age !== null && <Badge tone={ageTone(age, props.ageThresholds)}>{age}d</Badge>}
+              </span>
+            )}
+          </td>
         )}
         <td>
           <StatusBadge status={b.status} />

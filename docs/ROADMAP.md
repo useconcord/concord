@@ -24,9 +24,10 @@ In rough order of pain, each tracing to a line in [`docs/limits.md`](./limits.md
    Next step: read those holders at baseline time so the supply figure is complete, and show
    where the remainder sits.
 2. **Load testing.** One process, one SQLite file per workspace, holdings replayed in memory;
-   proven comfortable at a thousand holders and seven thousand events, untested beyond. Next
-   step: measure against register sizes in the tens of thousands (the shape a Russell-1000
-   transfer agent would bring) and publish the numbers, before changing any architecture.
+   proven comfortable at a thousand holders and seven thousand events. A first load test with
+   100,000-row registers ([results](./performance.md#http-load-test)) shows an import holding up
+   every other request while it runs. Next step: repeat it on server hardware with databases on
+   disk, before changing any architecture.
 3. **Email.** None is sent today: invitations travel by link, resets go through the operator.
    That is fine for pilot teams and wrong for larger ones. Next step: optional outbound mail
    for invitations and resets, off by default, keeping the no-email path intact (it is also a

@@ -53,9 +53,15 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   server did not answer in time" after 30 seconds (5 minutes for a register, journal or
   instructions upload), a read that never got through is tried once more, and writes are never
   repeated (#836).
+- A tab left on the old workspace after a switch in another tab says so in one banner with a Reload
+  button and stops polling, instead of repeating a small error with no way out. The API's 409 for it
+  now carries `code: "different_workspace"` (#830).
 
 ### Added
 
+- A sign-off note or corporate action you were typing when your session expired is back in its form
+  after you sign in again (#834). Drafts stay in that browser tab, are deleted when you save, cancel
+  the action form or sign out, and are never shown to another person who signs in.
 - The Reconciliation tab lists the loaded journal entries with their matched status, deletes one or
   all of them, and says how many entries the last import overwrote. The API gains
   `GET /api/assets/:id/journal` and `DELETE /api/assets/:id/journal` (#824).
@@ -63,6 +69,8 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   expanded break and position filters in the address, so a copied link reopens the same view. Back
   leaves the view instead of stepping through selections. See
   [`docs/web-routes.md`](./docs/web-routes.md#linking-to-a-run-an-action-or-a-break).
+- Reconciliation breaks show their age in days beside the first-seen date, counted to the run's as-of
+  time and tinted from 3 and 7 days, and the list can be sorted by age (#794).
 - A guide to reviewing and signing off breaks, [`docs/reviewing-breaks.md`](./docs/reviewing-breaks.md):
   what each break type means, its usual causes and what to do first, and which status to choose.
   The sign-off panel on the dashboard now links to it.

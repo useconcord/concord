@@ -135,3 +135,100 @@ body {
     opacity: 0.5;
   }
 }
+
+/* Print / Save-to-PDF layout for reconciliation, controls and holdings views. */
+@media print {
+  :root {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --sunken: #f4f5f7;
+    --line: #d4d8df;
+    --line-strong: #9aa3b2;
+    --text: #111317;
+    --muted: #4b5563;
+    --accent: #1d4ed0;
+    --accent-ink: #ffffff;
+    --bad: #ad241c;
+    --bad-bg: #fbebea;
+    --ok: #17713f;
+    --ok-bg: #e6f4ec;
+    --warn: #7d5200;
+    --warn-bg: #faf0d9;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background: #ffffff;
+    color: #111317;
+    font-size: 12px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  aside,
+  nav,
+  button,
+  [role="tablist"],
+  .no-print {
+    display: none !important;
+  }
+
+  main,
+  #main {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Collapse the two-column shell grid to a single full-width column. */
+  #root > div {
+    display: block !important;
+    max-width: none !important;
+  }
+
+  /* Remove horizontal scroll clipping so tables print across the full page width. */
+  .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  .tbl {
+    width: 100%;
+    font-size: 11px;
+  }
+
+  .tbl thead {
+    display: table-header-group;
+  }
+
+  .tbl th,
+  .tbl td {
+    padding: 5px 8px;
+  }
+
+  .tbl tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Show full Stellar addresses and transaction hashes in place of truncated screen labels. */
+  [data-full-value] > a,
+  [data-full-value] > button {
+    display: none !important;
+  }
+  [data-full-value]::after {
+    content: attr(data-full-value);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+  }
+}

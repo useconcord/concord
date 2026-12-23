@@ -79,7 +79,12 @@ export interface Config {
   passwordCost?: { N: number; r: number; p: number };
   /** Shown on the sign-in page under "Forgot your password?": whom to ask for a reset link. */
   passwordHelp?: string;
+  /** Explorer URL template with {network}, {kind}, {id} placeholders. */
+  explorerUrl?: string;
 }
+
+/** Default block explorer URL template (Stellar Expert). */
+export const DEFAULT_EXPLORER_URL = "https://stellar.expert/explorer/{network}/{kind}/{id}";
 
 /** Longest CONCORD_PASSWORD_HELP accepted: a sentence or two of contact details, not a page. */
 export const PASSWORD_HELP_MAX = 500;
@@ -96,7 +101,8 @@ const RETIRED: Record<string, string> = {
 /** Recognized runtime settings, including the CLI-only workspace selector. */
 const KNOWN_CONCORD_SETTINGS = [
   "CONCORD_CHECK_ON_OPEN", "CONCORD_DATA_DIR", "CONCORD_DEFAULT_NETWORK", "CONCORD_EPHEMERAL",
-  "CONCORD_GOOGLE_CLIENT_ID", "CONCORD_GOOGLE_CLIENT_SECRET", "CONCORD_GOOGLE_CLIENT_SECRET_FILE", "CONCORD_HOST",
+  "CONCORD_EXPLORER_URL", "CONCORD_GOOGLE_CLIENT_ID", "CONCORD_GOOGLE_CLIENT_SECRET",
+  "CONCORD_GOOGLE_CLIENT_SECRET_FILE", "CONCORD_HOST",
   "CONCORD_MAINNET_HORIZON_URLS", "CONCORD_MAINNET_RPC_URLS",
   "CONCORD_MAX_ASSETS", "CONCORD_MAX_INVITES", "CONCORD_ORG", "CONCORD_PASSWORD_COST", "CONCORD_PASSWORD_HELP",
   "CONCORD_PORT", "CONCORD_PUBLIC_URL", "CONCORD_RPC_HEADERS", "CONCORD_RPC_HEADERS_FILE",
@@ -326,6 +332,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
       throw new Error(`CONCORD_PASSWORD_HELP must be at most ${PASSWORD_HELP_MAX} characters`);
     }
     config.passwordHelp = passwordHelp;
+  }
+  const explorerUrl = env.CONCORD_EXPLORER_URL?.trim();
+  if (explorerUrl) {
+    if (!explorerUrl.includes("{id}")) {
+      throw new Error("CONCORD_EXPLORER_URL must include the {id} placeholder");
+    }
+    let parsedExplorer: URL;
+    try {
+      parsedExplorer = new URL(
+        explorerUrl.replaceAll("{network}", "public").replaceAll("{kind}", "account").replaceAll("{id}", "GAAA"),
+      );
+    } catch {
+      throw new Error("CONCORD_EXPLORER_URL must be an http(s) URL template such as https://stellar.expert/explorer/{network}/{kind}/{id}");
+    }
+    if (parsedExplorer.protocol !== "https:" && parsedExplorer.protocol !== "http:") {
+      throw new Error("CONCORD_EXPLORER_URL must use http:// or https://");
+    }
+    config.explorerUrl = explorerUrl;
   }
   if (env.CONCORD_SIGNING_KEY) {
     config.signingKey = resolve(ROOT, env.CONCORD_SIGNING_KEY);

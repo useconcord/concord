@@ -20,7 +20,8 @@ guard), `services/api/src/auth.ts` and `auth-api.ts`, and on the web side `apps/
    the screen renders it with `ErrorNote`, an inline `role="alert"` paragraph next to the control
    that failed. Loads that fail render their message the same way.
 
-No screen branches on the status code. The one status-specific behaviour is the 401 event below.
+No screen branches on the status code. Two errors have behaviour of their own: the 401 event and the
+`different_workspace` conflict, both below.
 
 ## Status table
 
@@ -30,7 +31,7 @@ No screen branches on the status code. The one status-specific behaviour is the 
 | 401 | `Unauthorized` (`api.ts` workspace guard, `auth.ts`, `auth-api.ts`) | "Sign in to continue." | On a session-protected call: the global sign-out event (see below). On a credential call such as sign-in: inline `ErrorNote` only |
 | 403 | `Forbidden` (`api.ts` `owner()`, `auth.ts`); the origin guard in `api.ts` | "Only a workspace owner can do that." / "This request did not come from the Concord dashboard." | Inline `ErrorNote` |
 | 404 | `NotFound` (`concord.ts`); unknown `/api/*` path | "asset FUND is not watched" / "not found" | Inline `ErrorNote` |
-| 409 | `Conflict` (`api.ts` workspace guard, `auth.ts`) | "This tab is showing a different workspace. Reload it." / "An account with this email already exists. Sign in instead." | Inline `ErrorNote`; the stale-tab messages ask the person to reload (see below) |
+| 409 | `Conflict` (`api.ts` workspace guard, `auth.ts`) | "This tab is showing a different workspace. Reload it." / "An account with this email already exists. Sign in instead." | Inline `ErrorNote`. `different_workspace` also brings up the reload banner (see below) |
 | 413 | body-size limit in `api.ts` (`tooLarge`) | "That upload is too large." | Inline `ErrorNote` |
 | 429 | `TooMany` (`security.ts`, thrown by the rate limiters in `api.ts` and `auth-api.ts`) | "Too many attempts. Try again in 40 seconds." | Inline `ErrorNote`; the wait is in the sentence (see below) |
 | 500 | anything else | "Something went wrong on the server." | Inline `ErrorNote`; the real error is only in the server log |
@@ -48,6 +49,10 @@ No screen branches on the status code. The one status-specific behaviour is the 
 workspace (`showOrg(undefined)`) and sets the member to `null`, so every screen drops back to the
 signed-out view at once, wherever the call came from.
 
+Sign-off notes and corporate action forms being typed at that moment are kept in the tab's
+`sessionStorage` (`drafts.ts`) and restored when the same person signs in again. An explicit sign-out,
+here or in another tab, deletes them, and so does a different person signing in.
+
 A 401 from a credential endpoint (a wrong password at sign-in, accepting an invitation as the wrong
 person) does not sign anyone out: it only shows its message inline.
 
@@ -58,7 +63,8 @@ set by `SessionProvider` from the session). The server's workspace guard in `api
 with the session's workspace:
 
 - **Different workspace:** the person switched workspace in another tab, so this tab would act on a
-  workspace it is not showing. 409, "This tab is showing a different workspace. Reload it."
+  workspace it is not showing. 409, "This tab is showing a different workspace. Reload it.", with
+  `code: "different_workspace"`.
 - **Missing on a browser write:** a state-changing request from a browser (it sends
   `Sec-Fetch-Site`) without the header. 409, "This browser tab is missing its workspace context.
   Reload it."
@@ -66,8 +72,10 @@ with the session's workspace:
 An open tab normally follows a switch by itself (see below), so the first of these is left for a
 browser without `BroadcastChannel` and for the moment before the news arrives.
 
-Nothing is changed in either case. The dashboard shows the message inline; reloading the tab loads
-the current workspace and sends the right header. Other 409s come from sign-up and account
+Nothing is changed in either case. For the first, `failure()` dispatches `concord:different-workspace`
+(`DIFFERENT_WORKSPACE`), unless the tab has moved to another workspace since the call was made. The
+shell then shows one banner with a Reload button, makes the page behind it inert and stops polling.
+Reload asks `/auth/session` again and shows the workspace it names. The second is shown inline. Other 409s come from sign-up and account
 linking, when an email or Google account is already taken.
 
 ## Other tabs: `concord-session`

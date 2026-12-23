@@ -163,6 +163,9 @@ One break list serves positions, movements, corporate actions and controls (`app
 Each row is a break type (`Quantity mismatch`, `Not on register`, `Status mismatch`, `Supply mismatch`,
 `Incomplete history`, `Unrecorded movement`, and so on), its subject (an address, a reference, holder
 ids or the whole asset), the two figures and their difference, when it was first seen, and its status.
+For reconciliation breaks, the first-seen date carries an age such as `4d`: whole UTC days up to the
+run's as-of time, not today. It is tinted from 3 days and again from 7. Choose the **First seen**
+heading to sort by age, oldest first; choose it again to reverse.
 
 Choose **Review** to open the sign-off panel. A note is required to acknowledge or resolve: it is what
 an auditor reads beside the sign-off. The buttons are:

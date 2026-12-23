@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UNAUTHORIZED, api, showOrg, type AuthConfig, type Me, type Network } from "./api";
+import { clearDrafts, openDrafts } from "./drafts";
 
 interface Session {
   config: AuthConfig;
@@ -70,6 +71,7 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
     turn.current++;
     shown.current = next;
     showOrg(next?.org.id);
+    if (next) openDrafts(next.user.id, next.org.id);
     setMe(next);
   }, []);
 
@@ -84,7 +86,11 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
     async (next?: Me | null) => {
       const before = shown.current;
       if (next === undefined) await refresh();
-      else show(next);
+      else {
+        // Null here is a sign-out or a deletion. An expired session never comes this way, so its drafts stay.
+        if (!next) clearDrafts();
+        show(next);
+      }
       const now = shown.current;
       if (before && !now) channel.current?.postMessage("signout" satisfies SessionNews);
       else if (before && now && before.org.id !== now.org.id)
@@ -98,7 +104,10 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
     if (!opened) return;
     channel.current = opened;
     opened.onmessage = (e: MessageEvent<unknown>) => {
-      if (e.data === "signout") show(null);
+      if (e.data === "signout") {
+        clearDrafts();
+        show(null);
+      }
       // A tab on the sign-in page stays there: someone may be typing in it.
       // When the server cannot be asked, the tab keeps its view and the workspace guard refuses its writes.
       else if (e.data === "switch-org" && shown.current !== null) refresh().catch(() => undefined);
