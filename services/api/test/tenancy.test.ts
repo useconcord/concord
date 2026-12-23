@@ -1455,6 +1455,66 @@ describe("Google sign-in", () => {
     );
   });
 
+  it("handles token endpoint failures without leaking details or creating an account", async () => {
+    const cases: Array<{
+      name: string;
+      fetch: typeof globalThis.fetch;
+      leaked: string;
+    }> = [
+      {
+        name: "400 response",
+        fetch: (async () =>
+          new Response("invalid_grant secret-token-detail", { status: 400 })) as typeof globalThis.fetch,
+        leaked: "secret-token-detail",
+      },
+      {
+        name: "500 response",
+        fetch: (async () =>
+          new Response("upstream-failure-body", { status: 500 })) as typeof globalThis.fetch,
+        leaked: "upstream-failure-body",
+      },
+      {
+        name: "fetch throws",
+        fetch: (async () => {
+          throw new Error("network-reset-detail");
+        }) as typeof globalThis.fetch,
+        leaked: "network-reset-detail",
+      },
+      {
+        name: "non-JSON body",
+        fetch: (async () =>
+          new Response("<html>not-json-body</html>", { status: 200 })) as typeof globalThis.fetch,
+        leaked: "not-json-body",
+      },
+      {
+        name: "empty JSON object",
+        fetch: (async () => new Response("{}", { status: 200 })) as typeof globalThis.fetch,
+        leaked: "id_token",
+      },
+    ];
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const tc of cases) {
+        log.mockClear();
+        const h = harness({ google, fetch: tc.fetch });
+        const client = new Client(h.app);
+        const { state } = await begin(h, client);
+        const done = await client.call(`/api/auth/google/callback?code=abc&state=${state}`);
+        expect(done.status, tc.name).toBe(302);
+        const location = done.headers.get("location")!;
+        expect(location, tc.name).toBe(`${ORIGIN}/#/signin?error=google_failed`);
+        expect(location, tc.name).not.toContain(tc.leaked);
+        expect((await client.call("/api/auth/me")).status, tc.name).toBe(401);
+        expect(h.auth.listOrgs(), tc.name).toHaveLength(0);
+        const logged = log.mock.calls.flat().map(String).join("\n");
+        expect(logged, tc.name).not.toContain(google.clientSecret);
+      }
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("requires a single-use sign-up code in code mode and checks email verification first", async () => {
     const emailBox = { email: "first@example.test", verified: true };
     const { h, box } = withGoogle(
