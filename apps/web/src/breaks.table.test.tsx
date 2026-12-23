@@ -93,6 +93,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  history.replaceState(null, "", "/");
 });
 
 const show = (breaks: Break[], onChange = () => {}) =>
@@ -111,27 +112,27 @@ const reviewButtons = () => screen.getAllByRole("button", { name: "Review" });
 describe("column headers", () => {
   it("compares Chain with Register for position breaks", () => {
     show([position]);
-    expect(headers()).toEqual(["Break", "Subject", "Chain", "Register", "Difference", "First seen", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "Chain", "Register", "Difference", "First seen", "Severity", "Status", ""]);
   });
 
   it("compares Expected with Observed for distribution breaks", () => {
     show([distribution]);
-    expect(headers()).toEqual(["Break", "Subject", "Expected", "Observed", "Difference", "First seen", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "Expected", "Observed", "Difference", "First seen", "Severity", "Status", ""]);
   });
 
   it("has no figure columns at all for control breaks", () => {
     show([control]);
-    expect(headers()).toEqual(["Break", "Subject", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "Severity", "Status", ""]);
   });
 
   it("leaves out First seen when no break in the list has a date", () => {
     show([without(position, "firstSeen")]);
-    expect(headers()).toEqual(["Break", "Subject", "Chain", "Register", "Difference", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "Chain", "Register", "Difference", "Severity", "Status", ""]);
   });
 
   it("puts First seen after the figures, or after Subject when there are none", () => {
     show([{ ...control, firstSeen: "2026-10-06T21:00:00Z" }]);
-    expect(headers()).toEqual(["Break", "Subject", "First seen", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "First seen", "Severity", "Status", ""]);
   });
 
   it("shows First seen when only one of several breaks has a date", () => {
@@ -141,12 +142,12 @@ describe("column headers", () => {
 
   it("uses Expected and Observed as soon as one break in the list is a distribution break", () => {
     show([position, distribution]);
-    expect(headers()).toEqual(["Break", "Subject", "Expected", "Observed", "Difference", "First seen", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "Expected", "Observed", "Difference", "First seen", "Severity", "Status", ""]);
   });
 
   it("uses Chain and Register when control breaks are mixed with position breaks", () => {
     show([control, position]);
-    expect(headers()).toEqual(["Break", "Subject", "Chain", "Register", "Difference", "First seen", "Status", ""]);
+    expect(headers()).toEqual(["Break", "Subject", "Chain", "Register", "Difference", "First seen", "Severity", "Status", ""]);
   });
 
   it("gives the last, unnamed column to the Review button", () => {
@@ -327,38 +328,38 @@ describe("expanding a row", () => {
   });
 
   describe("spans every visible column", () => {
-    it("8 columns for position breaks with First seen", async () => {
+    it("9 columns for position breaks with First seen", async () => {
       show([position]);
+      await userEvent.click(reviewButtons()[0]!);
+      expect(headers()).toHaveLength(9);
+      expect(panelCell().colSpan).toBe(10);
+    });
+
+    it("8 columns for position breaks without First seen", async () => {
+      show([without(position, "firstSeen")]);
       await userEvent.click(reviewButtons()[0]!);
       expect(headers()).toHaveLength(8);
       expect(panelCell().colSpan).toBe(9);
     });
 
-    it("7 columns for position breaks without First seen", async () => {
-      show([without(position, "firstSeen")]);
-      await userEvent.click(reviewButtons()[0]!);
-      expect(headers()).toHaveLength(7);
-      expect(panelCell().colSpan).toBe(8);
-    });
-
-    it("8 columns for distribution breaks", async () => {
+    it("9 columns for distribution breaks", async () => {
       show([distribution]);
       await userEvent.click(reviewButtons()[0]!);
-      expect(panelCell().colSpan).toBe(9);
+      expect(panelCell().colSpan).toBe(10);
     });
 
-    it("5 columns for control breaks that have a date", async () => {
+    it("6 columns for control breaks that have a date", async () => {
       show([{ ...control, firstSeen: "2026-10-06T21:00:00Z" }]);
+      await userEvent.click(reviewButtons()[0]!);
+      expect(headers()).toHaveLength(6);
+      expect(panelCell().colSpan).toBe(7);
+    });
+
+    it("5 columns for control breaks without one", async () => {
+      show([control]);
       await userEvent.click(reviewButtons()[0]!);
       expect(headers()).toHaveLength(5);
       expect(panelCell().colSpan).toBe(6);
-    });
-
-    it("4 columns for control breaks without one", async () => {
-      show([control]);
-      await userEvent.click(reviewButtons()[0]!);
-      expect(headers()).toHaveLength(4);
-      expect(panelCell().colSpan).toBe(5);
     });
 
     it("the same number as the headers, whatever the mix", async () => {
@@ -405,5 +406,95 @@ describe("expanding a row", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Write a note first");
     expect(panelCell()).not.toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("severity column, filtering, sorting, and URL query reflection (#793)", () => {
+  const sampleBreaks: Break[] = [
+    another(position, 1, {
+      type: "QUANTITY_MISMATCH",
+      severity: "low",
+      status: "resolved",
+      difference: "10",
+      firstSeen: "2026-10-01T00:00:00Z",
+    }),
+    another(position, 2, {
+      type: "MISSING_IN_REGISTER",
+      severity: "high",
+      status: "open",
+      difference: "-5000",
+      firstSeen: "2026-10-05T00:00:00Z",
+    }),
+    another(position, 3, {
+      type: "QUANTITY_MISMATCH",
+      severity: "medium",
+      status: "open",
+      difference: "250",
+      firstSeen: "2026-10-03T00:00:00Z",
+    }),
+  ];
+
+  it("renders a severity badge per row, combines type/status/severity filters with N of M count, and reflects in URL hash", async () => {
+    history.replaceState(null, "", "/#/a/asset-1/reconciliation");
+    show(sampleBreaks);
+
+    expect(screen.getByText("3 of 3 breaks")).toBeInTheDocument();
+    expect(within(bodyRows()[0]!).getByText("Low")).toBeInTheDocument();
+    expect(within(bodyRows()[1]!).getByText("High")).toBeInTheDocument();
+    expect(within(bodyRows()[2]!).getByText("Medium")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Filter by type"), "QUANTITY_MISMATCH");
+    expect(screen.getByText("2 of 3 breaks")).toBeInTheDocument();
+    expect(location.hash).toContain("breakType=QUANTITY_MISMATCH");
+
+    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "open");
+    expect(screen.getByText("1 of 3 breaks")).toBeInTheDocument();
+    expect(location.hash).toContain("breakStatus=open");
+
+    await userEvent.selectOptions(screen.getByLabelText("Filter by severity"), "high");
+    expect(screen.getByText("0 of 3 breaks")).toBeInTheDocument();
+    expect(location.hash).toContain("breakSeverity=high");
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("3 of 3 breaks")).toBeInTheDocument();
+    expect(location.hash).toBe("#/a/asset-1/reconciliation");
+  });
+
+  it("keeps its filters apart from the positions filter's own status key", async () => {
+    history.replaceState(null, "", "/#/a/asset-1/reconciliation?status=mismatch");
+    show(sampleBreaks);
+
+    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "open");
+    expect(location.hash).toContain("status=mismatch");
+    expect(location.hash).toContain("breakStatus=open");
+    expect(screen.getByText("2 of 3 breaks")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(location.hash).toBe("#/a/asset-1/reconciliation?status=mismatch");
+  });
+
+  it("sorts by severity, difference magnitude, and first seen, and initializes filters from URL query", async () => {
+    history.replaceState(null, "", "/#/a/asset-1/reconciliation");
+    show(sampleBreaks);
+
+    // Sort by severity descending: High -> Medium -> Low
+    await userEvent.click(screen.getByRole("button", { name: /^Severity/ }));
+    expect(within(bodyRows()[0]!).getByText("High")).toBeInTheDocument();
+    expect(within(bodyRows()[1]!).getByText("Medium")).toBeInTheDocument();
+    expect(within(bodyRows()[2]!).getByText("Low")).toBeInTheDocument();
+    expect(location.hash).toContain("breakSort=severity");
+    expect(location.hash).toContain("breakDir=desc");
+
+    // Sort by difference magnitude descending: |-5000| -> |250| -> |10|
+    await userEvent.click(screen.getByRole("button", { name: /^Difference/ }));
+    expect(bodyRows()[0]).toHaveTextContent("-5,000");
+    expect(bodyRows()[1]).toHaveTextContent("+250");
+    expect(bodyRows()[2]).toHaveTextContent("+10");
+
+    // Sort by age (First seen): descending (oldest first) -> ascending (newest first)
+    await userEvent.click(screen.getByRole("button", { name: /^First seen/ }));
+    expect(bodyRows()[0]).toHaveTextContent("2026-10-01");
+    await userEvent.click(screen.getByRole("button", { name: /^First seen/ }));
+    expect(bodyRows()[0]).toHaveTextContent("2026-10-05");
   });
 });

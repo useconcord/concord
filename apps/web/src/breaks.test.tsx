@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Break } from "./api";
 import { BreakTable, ageTone, breakAgeDays } from "./breaks";
+
+afterEach(() => {
+  history.replaceState(null, "", "/");
+});
 
 const base: Break = {
   scope: "control",
@@ -24,7 +28,7 @@ describe("break table columns", () => {
   it("leaves out the First seen column when no break has a date, as on the controls tab", () => {
     render(<BreakTable assetId="a" breaks={[base]} onChange={() => {}} />);
     expect(screen.queryByText("First seen")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(5);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
   });
 
   it("shows First seen for position breaks, which carry the date", () => {
@@ -38,7 +42,7 @@ describe("break table columns", () => {
     render(<BreakTable assetId="a" breaks={[position]} onChange={() => {}} />);
     expect(screen.getByText("First seen")).toBeInTheDocument();
     expect(screen.getByText("2026-10-06")).toBeInTheDocument();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(9);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(10);
   });
 });
 

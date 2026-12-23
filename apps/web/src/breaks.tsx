@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Break, type ChainEvent } from "./api";
 import { draftKey, readDraft, useKeepDraft } from "./drafts";
 import { isMessageKey, t } from "./messages";
@@ -51,13 +51,46 @@ export function ageTone(days: number, thresholds: AgeThresholds = AGE_THRESHOLDS
   return days >= thresholds.warn ? "warn" : "neutral";
 }
 
+type SortColumn = "severity" | "difference" | "firstSeen";
+type SortDir = "asc" | "desc";
+
+const SEVERITY_META: Record<Break["severity"], { label: string; tone: "bad" | "warn" | "neutral"; rank: number }> = {
+  high: { label: "High", tone: "bad", rank: 3 },
+  medium: { label: "Medium", tone: "warn", rank: 2 },
+  low: { label: "Low", tone: "neutral", rank: 1 },
+};
+
+function SeverityBadge({ severity }: { severity: Break["severity"] }) {
+  const meta = SEVERITY_META[severity] ?? { label: severity, tone: "neutral" as const, rank: 0 };
+  return <Badge tone={meta.tone}>{meta.label}</Badge>;
+}
+
+/** Exact magnitude comparison for decimal strings without float conversion. */
+function compareDecimalMagnitude(a: string | null | undefined, b: string | null | undefined): number {
+  const parse = (raw: string | null | undefined): [bigint, string] | null => {
+    if (raw === null || raw === undefined) return null;
+    const cleaned = raw.trim().replace(/^[+-]/, "");
+    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) return null;
+    const [whole = "0", frac = ""] = cleaned.split(".");
+    return [BigInt(whole), frac];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa && !pb) return 0;
+  if (!pa) return -1;
+  if (!pb) return 1;
+  if (pa[0] !== pb[0]) return pa[0] < pb[0] ? -1 : 1;
+  const maxFrac = Math.max(pa[1].length, pb[1].length);
+  const fa = pa[1].padEnd(maxFrac, "0");
+  const fb = pb[1].padEnd(maxFrac, "0");
+  return fa < fb ? -1 : fa > fb ? 1 : 0;
+}
+
 /** Oldest first when descending. Breaks without a date have no age and stay last either way. */
-function sortByAge(breaks: Break[], dir: "asc" | "desc"): Break[] {
-  return [...breaks].sort((a, b) => {
-    if (!a.firstSeen || !b.firstSeen) return Number(!a.firstSeen) - Number(!b.firstSeen);
-    const older = Date.parse(a.firstSeen) - Date.parse(b.firstSeen);
-    return dir === "desc" ? older : -older;
-  });
+function compareByAge(a: Break, b: Break, dir: SortDir): number {
+  if (!a.firstSeen || !b.firstSeen) return Number(!a.firstSeen) - Number(!b.firstSeen);
+  const older = Date.parse(a.firstSeen) - Date.parse(b.firstSeen);
+  return dir === "desc" ? older : -older;
 }
 
 function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
@@ -323,6 +356,18 @@ export function BreakTable({
   onChange: () => void;
 }) {
   const [query, setQuery] = useRouteQuery();
+  const typeFilter = query.get("breakType") ?? "";
+  const rawStatus = query.get("breakStatus") ?? "";
+  const statusFilter =
+    rawStatus === "open" || rawStatus === "acknowledged" || rawStatus === "resolved" ? rawStatus : "";
+  const rawSeverity = query.get("breakSeverity") ?? "";
+  const severityFilter =
+    rawSeverity === "high" || rawSeverity === "medium" || rawSeverity === "low" ? rawSeverity : "";
+  const rawSort = query.get("breakSort") ?? "";
+  const sortCol: SortColumn | "" =
+    rawSort === "severity" || rawSort === "difference" || rawSort === "firstSeen" ? rawSort : "";
+  const sortDir: SortDir = query.get("breakDir") === "asc" ? "asc" : "desc";
+
   const open = linkedBreak(query, link);
   const setOpen = (key: string | null) => setQuery({ ...link, break: key ?? undefined });
   const table = useRef<HTMLDivElement>(null);
@@ -330,8 +375,6 @@ export function BreakTable({
   useEffect(() => {
     table.current?.querySelector('[aria-expanded="true"]')?.scrollIntoView?.({ block: "center" });
   }, []);
-  // Unset keeps the order the server sent.
-  const [ageSort, setAgeSort] = useState<"asc" | "desc">();
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const bulkDraft = draftKey("shared-note", assetId, JSON.stringify(link ?? {}));
   const [bulkNote, setBulkNote] = useState(() => readDraft(bulkDraft)?.note ?? "");
@@ -342,21 +385,80 @@ export function BreakTable({
   const [lastStatus, setLastStatus] = useState<Break["status"]>("acknowledged");
   const [failures, setFailures] = useState<Array<{ item: Break; message: string }>>([]);
 
+  const updateQuery = (
+    patch: Partial<{ type: string; status: string; severity: string; sort: SortColumn | ""; dir: SortDir }>,
+  ) => {
+    const nextSort = patch.sort !== undefined ? patch.sort : sortCol;
+    const nextDir = patch.dir !== undefined ? patch.dir : sortDir;
+    const changes: Record<string, string | undefined> = {};
+    if (patch.type !== undefined) changes.breakType = patch.type || undefined;
+    if (patch.status !== undefined) changes.breakStatus = patch.status || undefined;
+    if (patch.severity !== undefined) changes.breakSeverity = patch.severity || undefined;
+    if (patch.sort !== undefined || patch.dir !== undefined) {
+      changes.breakSort = nextSort || undefined;
+      changes.breakDir = nextSort ? nextDir : undefined;
+    }
+    setQuery(changes);
+  };
+
+  const toggleSort = (col: SortColumn) => {
+    if (sortCol !== col) {
+      updateQuery({ sort: col, dir: "desc" });
+    } else if (sortDir === "desc") {
+      updateQuery({ sort: col, dir: "asc" });
+    } else {
+      updateQuery({ sort: "", dir: "desc" });
+    }
+  };
+
+  const ariaSort = (col: SortColumn): "ascending" | "descending" | "none" =>
+    sortCol !== col ? "none" : sortDir === "asc" ? "ascending" : "descending";
+  const sortArrow = (col: SortColumn) => (sortCol !== col ? "" : sortDir === "asc" ? " ↑" : " ↓");
+
   const distribution = breaks.some((b) => b.scope === "distribution");
   const control = breaks.every((b) => b.scope === "control");
   // Control exceptions carry no first-seen date; an all-blank column says nothing.
   const firstSeen = breaks.some((b) => b.firstSeen);
-  const rows = ageSort ? sortByAge(breaks, ageSort) : breaks;
+
+  const availableTypes = useMemo(() => {
+    const seen = new Set<string>();
+    for (const b of breaks) seen.add(b.type);
+    return [...seen];
+  }, [breaks]);
+
+  const visibleBreaks = useMemo(() => {
+    const filtered = breaks.filter((b) => {
+      if (typeFilter && b.type !== typeFilter) return false;
+      if (statusFilter && b.status !== statusFilter) return false;
+      if (severityFilter && b.severity !== severityFilter) return false;
+      return true;
+    });
+    if (!sortCol) return filtered;
+    const factor = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (sortCol === "severity") {
+        const ra = SEVERITY_META[a.severity]?.rank ?? 0;
+        const rb = SEVERITY_META[b.severity]?.rank ?? 0;
+        return (ra - rb) * factor;
+      }
+      if (sortCol === "difference") {
+        return compareDecimalMagnitude(a.difference, b.difference) * factor;
+      }
+      return compareByAge(a, b, sortDir);
+    });
+  }, [breaks, typeFilter, statusFilter, severityFilter, sortCol, sortDir]);
+
+  const hasFilters = Boolean(typeFilter || statusFilter || severityFilter);
 
   // Intersect selection with currently rendered (filtered) breaks so select-all respects active filters.
-  const selectedBreaks = breaks.filter((b) => selectedKeys.has(b.key));
-  const allSelected = breaks.length > 0 && selectedBreaks.length === breaks.length;
+  const selectedBreaks = visibleBreaks.filter((b) => selectedKeys.has(b.key));
+  const allSelected = visibleBreaks.length > 0 && selectedBreaks.length === visibleBreaks.length;
 
   const toggleAll = () => {
     if (allSelected) {
       setSelectedKeys(new Set());
     } else {
-      setSelectedKeys(new Set(breaks.map((b) => b.key)));
+      setSelectedKeys(new Set(visibleBreaks.map((b) => b.key)));
     }
   };
 
@@ -422,11 +524,60 @@ export function BreakTable({
   return (
     <div ref={table} className="flex flex-col gap-3">
       <MissingBreakNotice breaks={breaks} {...(link ? { link } : {})} />
+      {breaks.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by type"
+              value={typeFilter}
+              onChange={(e) => updateQuery({ type: e.target.value })}
+              className={`${inputClass} w-auto`}
+            >
+              <option value="">All types</option>
+              {availableTypes.map((type) => (
+                <option key={type} value={type}>
+                  Type: {breakLabel(type)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => updateQuery({ status: e.target.value })}
+              className={`${inputClass} w-auto`}
+            >
+              <option value="">All statuses</option>
+              <option value="open">Status: Open</option>
+              <option value="acknowledged">Status: Acknowledged</option>
+              <option value="resolved">Status: Resolved</option>
+            </select>
+            <select
+              aria-label="Filter by severity"
+              value={severityFilter}
+              onChange={(e) => updateQuery({ severity: e.target.value })}
+              className={`${inputClass} w-auto`}
+            >
+              <option value="">All severities</option>
+              <option value="high">Severity: High</option>
+              <option value="medium">Severity: Medium</option>
+              <option value="low">Severity: Low</option>
+            </select>
+            {hasFilters && (
+              <Button type="button" onClick={() => updateQuery({ type: "", status: "", severity: "" })}>
+                Clear filters
+              </Button>
+            )}
+          </div>
+          <span className="text-xs text-muted">
+            {visibleBreaks.length} of {breaks.length} breaks
+          </span>
+        </div>
+      )}
       {(selectedBreaks.length > 0 || failures.length > 0) && (
         <div className="flex flex-col gap-3 rounded border border-line bg-sunken p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[13px] font-medium">
-              Sign off selected ({selectedBreaks.length} of {breaks.length})
+              Sign off selected ({selectedBreaks.length} of {visibleBreaks.length})
             </span>
             {selectedBreaks.length > 0 && (
               <Button
@@ -503,7 +654,7 @@ export function BreakTable({
                   type="checkbox"
                   checked={allSelected}
                   onChange={toggleAll}
-                  disabled={breaks.length === 0 || bulkBusy}
+                  disabled={visibleBreaks.length === 0 || bulkBusy}
                   aria-label="Select all visible breaks"
                 />
               </th>
@@ -511,25 +662,36 @@ export function BreakTable({
               <th>Subject</th>
               {!control && <th className="r">{distribution ? "Expected" : "Chain"}</th>}
               {!control && <th className="r">{distribution ? "Observed" : "Register"}</th>}
-              {!control && <th className="r">Difference</th>}
+              {!control && (
+                <th className="r" aria-sort={ariaSort("difference")}>
+                  <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("difference")}>
+                    Difference{sortArrow("difference")}
+                  </button>
+                </th>
+              )}
               {firstSeen && (
-                <th aria-sort={ageSort ? (ageSort === "asc" ? "ascending" : "descending") : "none"}>
+                <th aria-sort={ariaSort("firstSeen")}>
                   <button
                     type="button"
                     title="Sort by age"
                     className="font-medium hover:underline"
-                    onClick={() => setAgeSort(ageSort === "desc" ? "asc" : "desc")}
+                    onClick={() => toggleSort("firstSeen")}
                   >
-                    First seen{ageSort ? (ageSort === "asc" ? " ↑" : " ↓") : ""}
+                    First seen{sortArrow("firstSeen")}
                   </button>
                 </th>
               )}
+              <th aria-sort={ariaSort("severity")}>
+                <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("severity")}>
+                  Severity{sortArrow("severity")}
+                </button>
+              </th>
               <th>Status</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {rows.map((b) => (
+            {visibleBreaks.map((b) => (
               <BreakRow
                 key={b.key}
                 assetId={assetId}
@@ -628,6 +790,9 @@ function BreakRow(props: {
           </td>
         )}
         <td>
+          <SeverityBadge severity={b.severity} />
+        </td>
+        <td>
           <StatusBadge status={b.status} />
         </td>
         <td className="r">
@@ -638,7 +803,7 @@ function BreakRow(props: {
       </tr>
       {props.expanded && (
         <tr>
-          <td colSpan={5 + (control ? 0 : 3) + (props.firstSeen ? 1 : 0)} className="!p-0">
+          <td colSpan={6 + (control ? 0 : 3) + (props.firstSeen ? 1 : 0)} className="!p-0">
             <SignOff assetId={props.assetId} item={b} onDone={props.onDone} />
           </td>
         </tr>
