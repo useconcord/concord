@@ -53,7 +53,8 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
       console.error(err);
       return c.json({ error: "Something went wrong on the server." }, 500);
     }
-    return c.json({ error: err.message }, status);
+    const code = err instanceof Conflict ? err.code : undefined;
+    return c.json({ error: err.message, ...(code ? { code } : {}) }, status);
   });
 
   const tooLarge = (c: Context) => c.json({ error: "That upload is too large." }, 413);
@@ -72,13 +73,36 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
       if (!sameOrigin) return c.json({ error: "This request did not come from the Concord dashboard." }, 403);
     }
     const path = c.req.path;
-    const limit = path.startsWith("/api/auth/") ? small : /\/(registers|journal|instructions)$/.test(path) ? upload : normal;
+    const limit =
+      path.startsWith("/api/auth/") || path === "/api/client-errors"
+        ? small
+        : /\/(registers|journal|instructions)$/.test(path)
+          ? upload
+          : normal;
     return limit(c, next);
   });
 
   app.get("/api/health", (c) => {
     auth.pingDb();
     return c.json({ ok: true });
+  });
+
+  // Optional client-side render crash telemetry: accepts only technical fields, never personal data.
+  app.post("/api/client-errors", async (c) => {
+    const wait = limiter.hit(`client-errors:${clientIp(c, options.trustProxyHops)}`, 20, 10 * 60_000);
+    if (wait > 0) throw new TooMany(wait);
+    const input = await jsonBody<Record<string, unknown>>(c);
+    const message = typeof input.message === "string" ? input.message.trim().slice(0, 500) : "";
+    if (!message) throw new Invalid("message is required");
+    const componentStack = typeof input.componentStack === "string" ? input.componentStack.slice(0, 4000) : "";
+    const rawRoute = typeof input.route === "string" ? input.route.split("?", 1)[0] ?? "" : "";
+    const route = rawRoute.replace(/(#\/(?:invite|reset)\/)[^/?#]+/i, "$1:token").slice(0, 200);
+    const appVersion = typeof input.appVersion === "string" ? input.appVersion.trim().slice(0, 64) : "";
+    console.error(
+      "client render error",
+      JSON.stringify({ message, componentStack, route, appVersion }),
+    );
+    return c.body(null, 204);
   });
 
   app.route("/api/auth", authRoutes(auth, { ...options, limiter }));
@@ -94,7 +118,8 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
     const browserMutation =
       c.req.header("sec-fetch-site") !== undefined && !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
     if (browserMutation && !shown) throw new Conflict("This browser tab is missing its workspace context. Reload it.");
-    if (shown && shown !== session.org.id) throw new Conflict("This tab is showing a different workspace. Reload it.");
+    if (shown && shown !== session.org.id)
+      throw new Conflict("This tab is showing a different workspace. Reload it.", "different_workspace");
     c.set("session", session);
     c.set("ws", tenants.forOrg(session.org.id));
     c.set("actor", { id: session.user.id, label: `${session.user.name} <${session.user.email}>` });

@@ -296,6 +296,7 @@ const ROLES: Record<string, "owner" | "member"> = {
 /** Routes that answer without a session, by design. */
 const PUBLIC = new Set([
   "GET /api/health",
+  "POST /api/client-errors",
   "GET /api/auth/config",
   "GET /api/auth/me",
   "GET /api/auth/session",
@@ -840,6 +841,50 @@ describe("accounts and sessions", () => {
     expect((await h.app.request("/api/auth/config")).headers.get("cache-control")).toBe("no-store");
   });
 
+  describe("CSRF gate matrix by method, Sec-Fetch-Site, and Origin", () => {
+    const parsedOrigin = new URL(ORIGIN);
+    const otherHost = `${parsedOrigin.protocol}//evil.example${parsedOrigin.port ? `:${parsedOrigin.port}` : ""}`;
+    const otherPort = `${parsedOrigin.protocol}//${parsedOrigin.hostname}:${parsedOrigin.port === "9999" ? "8888" : "9999"}`;
+    const otherScheme = `${parsedOrigin.protocol === "https:" ? "http:" : "https:"}//${parsedOrigin.host}`;
+
+    const cases: Array<[label: string, headers: Record<string, string>, blocked: boolean]> = [
+      ["sec-fetch-site=same-origin, no origin", { "sec-fetch-site": "same-origin" }, false],
+      ["sec-fetch-site=same-site, matching origin", { "sec-fetch-site": "same-site", origin: ORIGIN }, true],
+      ["sec-fetch-site=cross-site, matching origin", { "sec-fetch-site": "cross-site", origin: ORIGIN }, true],
+      ["sec-fetch-site=none, matching origin", { "sec-fetch-site": "none", origin: ORIGIN }, true],
+      ["no sec-fetch-site, matching origin", { origin: ORIGIN }, false],
+      ["no sec-fetch-site, origin=null", { origin: "null" }, true],
+      ["no sec-fetch-site, other host", { origin: otherHost }, true],
+      ["no sec-fetch-site, other port", { origin: otherPort }, true],
+      ["no sec-fetch-site, http vs https mismatch", { origin: otherScheme }, true],
+      ["no sec-fetch-site, no origin", {}, true],
+    ];
+
+    const writeMethods = ["POST", "PUT", "PATCH", "DELETE"] as const;
+    const readMethods = ["GET", "HEAD", "OPTIONS"] as const;
+
+    it.each(cases)("%s", async (_label, headers, blocked) => {
+      const h = harness();
+      for (const method of writeMethods) {
+        const res = await h.app.request("/api/auth/signout", { method, headers });
+        if (blocked) {
+          expect(res.status, `${method} should be blocked`).toBe(403);
+        } else {
+          expect(res.status, `${method} should pass CSRF gate`).not.toBe(403);
+        }
+      }
+    });
+
+    it.each(readMethods)("never blocks safe method %s even with cross-site headers", async (method) => {
+      const h = harness();
+      const res = await h.app.request("/api/auth/signout", {
+        method,
+        headers: { "sec-fetch-site": "cross-site", origin: otherHost },
+      });
+      expect(res.status).not.toBe(403);
+    });
+  });
+
   it("checks passwords, hides which emails exist, and slows guessing", async () => {
     const h = harness();
     await new Client(h.app).signUp("ann@example.test", "Ann");
@@ -1275,13 +1320,13 @@ describe("Google sign-in", () => {
     return { state: to.searchParams.get("state")!, nonce: to.searchParams.get("nonce")! };
   }
 
-  function withGoogle(claims: (nonce: string) => Record<string, unknown>) {
+  function withGoogle(claims: (nonce: string) => Record<string, unknown>, extra: Parameters<typeof harness>[0] = {}) {
     const box: { nonce: string; sent?: URLSearchParams } = { nonce: "" };
     const fetch = (async (_url: unknown, init?: RequestInit) => {
       box.sent = init?.body as URLSearchParams;
       return new Response(JSON.stringify({ id_token: idToken(claims(box.nonce)) }), { status: 200 });
     }) as typeof globalThis.fetch;
-    return { h: harness({ google, fetch }), box };
+    return { h: harness({ google, fetch, ...extra }), box };
   }
 
   const good =
@@ -1408,6 +1453,58 @@ describe("Google sign-in", () => {
     expect((await c4.call(`/api/auth/google/callback?code=abc&state=${s4.state}`)).headers.get("location")).toContain(
       "error=google_unverified",
     );
+  });
+
+  it("requires a single-use sign-up code in code mode and checks email verification first", async () => {
+    const emailBox = { email: "first@example.test", verified: true };
+    const { h, box } = withGoogle(
+      (nonce) =>
+        good(emailBox.email, {
+          email_verified: emailBox.verified,
+        })(nonce),
+      { signup: "code" },
+    );
+    const userCount = (email: string) =>
+      h.control.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE email = ?", email)?.n ?? 0;
+
+    // 1. No code -> signup_code redirect and no user row created.
+    const noCodeClient = new Client(h.app);
+    const s1 = await begin(h, noCodeClient);
+    box.nonce = s1.nonce;
+    const r1 = await noCodeClient.call(`/api/auth/google/callback?code=abc&state=${s1.state}`);
+    expect(r1.headers.get("location")).toBe(`${ORIGIN}/#/signin?error=signup_code`);
+    expect((await noCodeClient.call("/api/auth/me")).status).toBe(401);
+    expect(userCount("first@example.test")).toBe(0);
+
+    // 2. Unverified email is rejected with google_unverified before any code check.
+    const code = h.auth.createSignupCode("for first");
+    emailBox.verified = false;
+    const unverifiedClient = new Client(h.app);
+    const s2 = await begin(h, unverifiedClient, `?code=${encodeURIComponent(code)}`);
+    box.nonce = s2.nonce;
+    const r2 = await unverifiedClient.call(`/api/auth/google/callback?code=abc&state=${s2.state}`);
+    expect(r2.headers.get("location")).toBe(`${ORIGIN}/#/signin?error=google_unverified`);
+    expect(userCount("first@example.test")).toBe(0);
+
+    // 3. Valid code signs the verified user in and spends the code.
+    emailBox.verified = true;
+    const validClient = new Client(h.app);
+    const s3 = await begin(h, validClient, `?code=${encodeURIComponent(code)}`);
+    box.nonce = s3.nonce;
+    const r3 = await validClient.call(`/api/auth/google/callback?code=abc&state=${s3.state}`);
+    expect(r3.headers.get("location")).toBe(`${ORIGIN}/#/`);
+    expect((await validClient.call("/api/auth/me")).status).toBe(200);
+    expect(userCount("first@example.test")).toBe(1);
+
+    // 4. Reusing the spent code fails with signup_code and creates no user row.
+    emailBox.email = "second@example.test";
+    const reuseClient = new Client(h.app);
+    const s4 = await begin(h, reuseClient, `?code=${encodeURIComponent(code)}`);
+    box.nonce = s4.nonce;
+    const r4 = await reuseClient.call(`/api/auth/google/callback?code=abc&state=${s4.state}`);
+    expect(r4.headers.get("location")).toBe(`${ORIGIN}/#/signin?error=signup_code`);
+    expect((await reuseClient.call("/api/auth/me")).status).toBe(401);
+    expect(userCount("second@example.test")).toBe(0);
   });
 });
 
@@ -3552,5 +3649,235 @@ describe("the error handler", () => {
     // The whole body, so nothing from the error can ride along in another field.
     expect(JSON.parse(body)).toEqual({ error: "Something went wrong on the server." });
     expect(logged).toEqual([[err]]);
+  });
+});
+
+describe("request body size limits", () => {
+  const KB = 1024;
+  const MIB = 1024 * 1024;
+  const TOO_LARGE = { error: "That upload is too large." };
+
+  /** Build a valid JSON body of exact byte length using cheap string repetition. */
+  const jsonOfBytes = (targetBytes: number): string => {
+    const prefix = '{"pad":"';
+    const suffix = '"}';
+    const fill = Math.max(0, targetBytes - prefix.length - suffix.length);
+    return `${prefix}${"a".repeat(fill)}${suffix}`;
+  };
+
+  /** Stream a UTF-8 body without a Content-Length header so bodyLimit must count streamed bytes. */
+  const streamWithoutContentLength = (body: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(body);
+    const chunkSize = 64 * KB;
+    let offset = 0;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.byteLength) {
+          controller.close();
+          return;
+        }
+        const next = Math.min(offset + chunkSize, bytes.byteLength);
+        controller.enqueue(bytes.subarray(offset, next));
+        offset = next;
+      },
+    });
+  };
+
+  it("caps /api/auth/* at 16 KB with and without Content-Length", async () => {
+    const h = harness();
+    const over = jsonOfBytes(17 * KB);
+    const under = jsonOfBytes(15 * KB);
+
+    const overWithLength = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overWithLength.status).toBe(413);
+    expect(await overWithLength.json()).toEqual(TOO_LARGE);
+
+    const overStreamed = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: streamWithoutContentLength(over),
+      // @ts-expect-error Node fetch RequestInit requires duplex for ReadableStream bodies
+      duplex: "half",
+    });
+    expect(overStreamed.status).toBe(413);
+    expect(await overStreamed.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/auth/signin", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).not.toBe(413);
+  });
+
+  it("caps normal routes like /api/assets at 128 KB", async () => {
+    const h = harness();
+    const client = await new Client(h.app).signUp("limits@alpha.test", "Limits Org");
+    const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const over = jsonOfBytes(129 * KB);
+    const under = jsonOfBytes(127 * KB);
+
+    const overRes = await h.app.request("/api/assets", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await overRes.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/assets", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).not.toBe(413);
+  });
+
+  it("caps upload routes like /api/assets/:id/registers at 10 MiB on both sides of the boundary", async () => {
+    const h = harness();
+    const client = await new Client(h.app).signUp("uploads@alpha.test", "Uploads Org");
+    const ws = h.tenants.forOrg(client.orgId);
+    await ws.watchAsset({ network: "testnet", asset: `FUND:${key()}`, fromLedger: 1 });
+    const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+
+    const over = jsonOfBytes(10 * MIB + 1);
+    const under = jsonOfBytes(10 * MIB - 1);
+
+    const overRes = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(over.length),
+      },
+      body: over,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await overRes.json()).toEqual(TOO_LARGE);
+
+    const overStreamed = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
+      body: streamWithoutContentLength(over),
+      // @ts-expect-error Node fetch RequestInit requires duplex for ReadableStream bodies
+      duplex: "half",
+    });
+    expect(overStreamed.status).toBe(413);
+    expect(await overStreamed.json()).toEqual(TOO_LARGE);
+
+    const underRes = await h.app.request("/api/assets/FUND/registers", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(under.length),
+      },
+      body: under,
+    });
+    expect(underRes.status).toBe(400);
+  });
+});
+
+describe("block explorer URL on /auth/config", () => {
+  it("defaults to stellar.expert and exposes a configured custom template", async () => {
+    const def = harness();
+    expect(await (await def.app.request("/api/auth/config")).json()).toMatchObject({
+      explorerUrl: "https://stellar.expert/explorer/{network}/{kind}/{id}",
+    });
+
+    const custom = "https://explorer.example.com/{network}/{kind}/{id}";
+    const h = harness({ explorerUrl: custom });
+    expect(await (await h.app.request("/api/auth/config")).json()).toMatchObject({
+      explorerUrl: custom,
+    });
+  });
+
+  it("validates CONCORD_EXPLORER_URL in loadConfig", () => {
+    const cfg = loadConfig({ CONCORD_EXPLORER_URL: "https://scan.example.com/{network}/{kind}/{id}" }, () => {});
+    expect(cfg.explorerUrl).toBe("https://scan.example.com/{network}/{kind}/{id}");
+
+    expect(() => loadConfig({ CONCORD_EXPLORER_URL: "https://scan.example.com/no-placeholder" }, () => {})).toThrow(
+      /CONCORD_EXPLORER_URL/,
+    );
+    expect(() => loadConfig({ CONCORD_EXPLORER_URL: "javascript:alert('{id}')" }, () => {})).toThrow(
+      /CONCORD_EXPLORER_URL/,
+    );
+  });
+});
+
+describe("client-side render error reporting (/api/client-errors)", () => {
+  it("accepts only technical fields, sanitizes route tokens, and enforces rate limits", async () => {
+    const h = harness();
+    const logged: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      logged.push(args);
+    });
+    try {
+      const res = await h.app.request("/api/client-errors", {
+        method: "POST",
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({
+          message: "Cannot read properties of undefined",
+          componentStack: "\n    at Reconciliation\n    at Shell",
+          route: "#/invite/secret-token-123?email=leak@example.com",
+          appVersion: "0.1.0",
+          email: "should-not-be-logged@example.com",
+        }),
+      });
+      expect(res.status).toBe(204);
+      expect(logged).toHaveLength(1);
+      const serialized = String(logged[0]![1]);
+      expect(serialized).toContain("Cannot read properties of undefined");
+      expect(serialized).toContain("#/invite/:token");
+      expect(serialized).not.toContain("secret-token-123");
+      expect(serialized).not.toContain("leak@example.com");
+      expect(serialized).not.toContain("should-not-be-logged@example.com");
+
+      // Missing message is rejected with 400.
+      const bad = await h.app.request("/api/client-errors", {
+        method: "POST",
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ route: "#/" }),
+      });
+      expect(bad.status).toBe(400);
+
+      // Rate-limited after 20 reports from the same IP in 10 minutes.
+      let lastStatus = 204;
+      for (let i = 0; i < 20; i++) {
+        const next = await h.app.request("/api/client-errors", {
+          method: "POST",
+          headers: { origin: ORIGIN, "content-type": "application/json" },
+          body: JSON.stringify({ message: `boom ${i}` }),
+        });
+        lastStatus = next.status;
+      }
+      expect(lastStatus).toBe(429);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

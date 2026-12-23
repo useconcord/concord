@@ -4,14 +4,20 @@ import { serve } from "@hono/node-server";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { Hono } from "hono";
 import type { AssetDescription } from "../src/chain.js";
-import { harness, u } from "./helpers.js";
+import { at, harness, u } from "./helpers.js";
 
 /**
  * The service the Playwright smoke test drives. It is the real API over in-memory databases and
  * FakeChain, plus the built dashboard, so the browser talks to one origin and nothing leaves the
  * machine. Fixtures are exposed under /__e2e__/ for the test to read; no user-facing route knows it.
+ *
+ * E2E_LOAD_HOLDERS=100000 adds what scripts/load/dashboard.js needs: an asset with that many holders,
+ * a register to match, and one trusted proxy hop so each simulated person has an address of their own
+ * and the real rate limits stay on. See docs/performance.md.
  */
 const PORT = Number(process.env.E2E_PORT ?? 4402);
+const LOAD_HOLDERS = Number(process.env.E2E_LOAD_HOLDERS ?? 0);
+if (!Number.isInteger(LOAD_HOLDERS) || LOAD_HOLDERS < 0) throw new Error("E2E_LOAD_HOLDERS must be a whole number");
 const publicUrl = `http://127.0.0.1:${PORT}`;
 const webDir = resolve(import.meta.dirname, "../../../apps/web/dist");
 
@@ -26,7 +32,7 @@ const { app: api, chain } = harness({
   networks: ["testnet"],
   defaultNetwork: "testnet",
   maxAssetsPerOrg: 10,
-  trustProxyHops: 0,
+  trustProxyHops: LOAD_HOLDERS ? 1 : 0,
 });
 
 // FakeChain has no metadata source; say what the RPC would say for this SEP-41 token.
@@ -58,6 +64,35 @@ chain.baselineResult = {
 
 const registerCsv = `holder_id,holder_name,account,units,status\nH-E2E,E2E Holder,${holder},90,active\n`;
 
+/** What the load test uploads and watches. Built only when asked for, so the smoke test starts as fast as before. */
+function loadFixtures(holders: number) {
+  const units = 10;
+  const account = (n: number) => {
+    const raw = Buffer.alloc(32, 5);
+    raw.writeUInt32BE(n);
+    return StrKey.encodeEd25519PublicKey(raw);
+  };
+  const accounts = Array.from({ length: holders }, (_, n) => account(n));
+  const openings = (count: number) =>
+    new Map(accounts.slice(0, count).map((a) => [a, { amount: u(units), asOfLedger: 90 }]));
+  const large = { ledger: 90, openings: openings(holders) };
+  const small = { ledger: 90, openings: openings(1_000) };
+  const bond = chain.baselineResult!;
+  Object.assign(chain, {
+    baseline: async (code: string) => (code === "LARGE" ? large : code === "SMALL" ? small : bond),
+  });
+  return {
+    summary: { rows: holders, largeAsset: `LARGE:${bondIssuer}`, smallAsset: `SMALL:${bondIssuer}`, asOf: at(chain.latest) },
+    /** One row in a hundred disagrees with the chain. `n` changes the first, so no two files are alike. */
+    register: (n: number) =>
+      "holder_id,account,units,status\n" +
+      accounts
+        .map((a, i) => `H${i},${a},${i === 0 ? units + n : i % 100 === 0 ? units - 1 : units},active\n`)
+        .join(""),
+  };
+}
+const load = LOAD_HOLDERS ? loadFixtures(LOAD_HOLDERS) : undefined;
+
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -76,6 +111,9 @@ app.get("/__e2e__/fixtures", (c) => {
   c.header("cache-control", "no-store");
   return c.json({ contractId, holder, registerCsv, bond: { asset: bondAsset, holders: bondHolders } });
 });
+
+app.get("/__e2e__/load", (c) => (load ? c.json(load.summary) : c.notFound()));
+app.get("/__e2e__/load/register", (c) => (load ? c.text(load.register(Number(c.req.query("n") ?? 1))) : c.notFound()));
 
 // The dashboard, exactly as the production server serves it: a file when it exists, otherwise the
 // app shell so hash routes load. Vite assets are content hashed and safe to cache.

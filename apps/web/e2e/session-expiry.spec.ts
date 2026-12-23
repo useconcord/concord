@@ -13,10 +13,8 @@ const DRAFT_NOTE = "Draft sign-off note that must survive session expiry";
  * - Hash is unchanged after re-auth.
  * - No request is sent with the old cookie after the 401.
  * - Drafted sign-off note is restored after signing back in.
- *
- * Marked test.fixme until client-side sign-off draft preservation lands.
  */
-test.fixme(
+test(
   "expired session mid-form returns to sign-in and preserves the drafted sign-off note",
   async ({ page, context, request }) => {
     const response = await request.get("/__e2e__/fixtures");
@@ -86,7 +84,7 @@ test.fixme(
     expect(staleCookieRequests).toEqual([]);
 
     // Sign back in and verify we return to the exact same hash with the draft note restored.
-    await page.getByLabel("Work email").fill("expiry@concord.test");
+    await page.getByLabel("Email").fill("expiry@concord.test");
     await page.getByLabel("Password").fill("correct horse battery");
     await page.getByRole("button", { name: "Sign in" }).click();
 

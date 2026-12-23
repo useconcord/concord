@@ -151,12 +151,13 @@ afterEach(() => {
 function openRuns(hash: string, list: Run[] = runs) {
   window.location.hash = hash;
   mock = mockApi({
-    [`GET /assets/${ID}/reconciliations`]: list.map(({ id, asOf, createdAt, status, openBreaks }) => ({
+    [`GET /assets/${ID}/reconciliations`]: list.map(({ id, asOf, createdAt, status, openBreaks, summary }) => ({
       id,
       asOf,
       createdAt,
       status,
       openBreaks,
+      summary,
     })),
     [`GET /assets/${ID}/registers`]: [],
     [`GET /assets/${ID}/events`]: [],

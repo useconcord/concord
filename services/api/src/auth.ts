@@ -13,7 +13,15 @@ import {
 
 export class Unauthorized extends Error {}
 export class Forbidden extends Error {}
-export class Conflict extends Error {}
+export class Conflict extends Error {
+  constructor(
+    message: string,
+    /** Tells a client which conflict this is, where it has to act on one and not only show it. */
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 /** A request that is well-formed but cannot be honoured as asked. */
 export class Rejected extends Error {}
 

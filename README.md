@@ -142,10 +142,12 @@ Stellar concepts for finance and compliance readers: [`docs/glossary-stellar.md`
 Architecture decisions: [`docs/adr/`](./docs/adr/README.md).
 
 - [`docs/overview.md`](./docs/overview.md): what it does, what it flags, why now, who buys it.
+- [`docs/openapi.yaml`](./docs/openapi.yaml): the HTTP API as OpenAPI 3.1, every route with its auth, the same-origin rule, the `x-concord-org` header, body limits and status codes. [`docs/api.html`](./docs/api.html) renders it; error bodies are in [`docs/API.md`](./docs/API.md).
 - [`docs/limits.md`](./docs/limits.md): the deliberate limits (fractions of the smallest unit in splits drop unless cash in lieu is configured; rate-limit and lockout counters live in memory and reset on restart, and each process has its own OAuth state secret — see [#695](https://github.com/useconcord/concord/issues/695)); [`docs/ROADMAP.md`](./docs/ROADMAP.md)
   says which are next to fall.
 - [`docs/baselines.md`](./docs/baselines.md): opening balances (baselines), Horizon paging, per-holder cutoffs, and blind spots.
 - [`docs/importing-a-register.md`](./docs/importing-a-register.md): the register file, choosing the as-of time (end of day, time zones), the chain-behind warning, rejected rows, and a sample file.
+- [`docs/controls.md`](./docs/controls.md): the controls log rules for compliance officers: how freezes, authorisations, unfreezes and clawbacks are classified, when an instruction covers an action (72-hour window), pending versus never executed, and what unknown history hides. The tab itself is in [`docs/controls-tab.md`](./docs/controls-tab.md).
 - [`docs/troubleshooting-indexing.md`](./docs/troubleshooting-indexing.md): troubleshooting guide for indexing and chain errors.
 - **Scale**: [`docs/capacity.md`](./docs/capacity.md) documents measured limits up to 1,000,000 events (~1.2s replay time, ~640 MB RSS, ~322 MB SQLite footprint per million events), with reproducible benchmark script.
 - [`docs/prior-art.md`](./docs/prior-art.md): the prior-art check against the brief's first kill

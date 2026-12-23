@@ -1,0 +1,3444 @@
+# Concord HTTP API, OpenAPI 3.1. Rendered by docs/api.html.
+# Every route in services/api/src/api.ts and auth-api.ts; services/api/test/openapi.test.ts checks it.
+openapi: 3.1.0
+info:
+  title: Concord HTTP API
+  version: 0.0.0
+  description: |
+    Every route the Concord service answers under `/api`: the workspace routes in
+    `services/api/src/api.ts` and the sign-in routes in `services/api/src/auth-api.ts`. A test,
+    `services/api/test/openapi.test.ts`, fails when a route is added to or removed from the service
+    without this file following.
+
+    Each operation names the file it comes from. Where a response is built by a large function, its
+    description names that function instead of repeating its fields.
+
+    ## Signing in
+
+    The session is an HttpOnly cookie set by sign-up, sign-in, password reset, accepting an invitation
+    and Google sign-in: `__Host-concord_session` when the public URL is https, `concord_session` when it
+    is http (`auth-api.ts`). Every workspace route needs it, and answers 401 without it
+    (`api.ts`). There are no API keys.
+
+    ## Requests that change something
+
+    A request other than GET, HEAD or OPTIONS must show it came from the dashboard's own origin
+    (`api.ts`):
+
+    - When it carries `Sec-Fetch-Site`, that header must be `same-origin`.
+    - Without that header, `Origin` must equal the server's public URL exactly.
+
+    Anything else is a 403, "This request did not come from the Concord dashboard." A script calling the
+    API sends `Origin: <public URL>`.
+
+    ## The workspace a tab is showing
+
+    Workspace routes read the `x-concord-org` header (`api.ts`):
+
+    - If it is sent and names a workspace other than the session's, the answer is 409.
+    - A browser request that changes something (one that carries `Sec-Fetch-Site`) must send it, or the
+      answer is 409.
+    - A request without `Sec-Fetch-Site` may leave it out.
+
+    ## Request size
+
+    Every request body is limited (`api.ts`, `:75`). Over the limit, the answer is 413, "That
+    upload is too large."
+
+    | Routes | Limit |
+    | --- | --- |
+    | `/api/auth/*` | 16 KB |
+    | Paths ending `/registers`, `/journal` or `/instructions` | 10 MiB |
+    | Everything else, including the three `/preview` routes | 128 KB |
+
+    ## Rate limits
+
+    Sign-in routes are limited per client address, and routes that make Concord call the ledger are
+    limited per user. Each operation gives its limit. Over it, the answer is 429 with `Retry-After` in
+    seconds (`api.ts`). Counters live in memory and reset on restart (`docs/limits.md`).
+
+    ## Errors
+
+    Every error is `{ "error": "<message>" }`. How errors map to statuses, with examples, is in
+    `docs/API.md`. Every `/api` response carries `Cache-Control: no-store` (`api.ts`), and an unknown
+    `/api` path is a 404 (`api.ts`).
+
+    The examples here use placeholders only. They are not real holders, addresses or workspaces.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+- url: /
+  description: The server's public URL (`CONCORD_PUBLIC_URL`).
+tags:
+- name: Health
+  description: Whether the service is up.
+- name: Auth
+  description: Sign-up, sign-in, invitations, password and Google sign-in. Mounted at `/api/auth` (`api.ts`).
+- name: Workspace
+  description: Members, invitations, the alert webhook and workspace settings.
+- name: Assets
+  description: Watching assets, indexing, holdings, events and the activity log.
+- name: Books
+  description: 'The off-chain books: registers, the journal and control instructions, as CSV.'
+- name: Reconciliation
+  description: Runs of the register against the chain.
+- name: Corporate actions
+  description: Dividends, splits and other actions, checked against what was paid.
+- name: Controls
+  description: The controls log. Its rules are in `docs/controls.md`.
+- name: Breaks
+  description: Sign-off, assignment and history of breaks.
+- name: Export
+  description: Audit packs and exports for a period.
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      summary: 'Liveness: the control database answers'
+      tags:
+      - Health
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Pings the control database (`auth.pingDb()`). Needs no session.
+      security: []
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+  /api/client-errors:
+    post:
+      operationId: postClientErrors
+      summary: Report a dashboard render crash
+      tags:
+      - Health
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Logs technical fields only. Needs no session. 20 reports per 10 minutes per IP; bodies up to 16 KiB.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                componentStack:
+                  type: string
+                route:
+                  type: string
+                appVersion:
+                  type: string
+      responses:
+        '204':
+          description: Logged.
+        '400':
+          $ref: '#/components/responses/E400'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/config:
+    get:
+      operationId: getAuthConfig
+      summary: How this server signs people in
+      tags:
+      - Auth
+      description: 'Source: `services/api/src/auth-api.ts`.'
+      security: []
+      responses:
+        '200':
+          description: Sign-up mode, Google sign-in and networks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthConfig'
+  /api/auth/me:
+    get:
+      operationId: getAuthMe
+      summary: The signed-in user
+      tags:
+      - Auth
+      description: 'Source: `services/api/src/auth-api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      responses:
+        '200':
+          description: The signed-in user, workspace, role and workspaces.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/E401'
+  /api/auth/session:
+    get:
+      operationId: getAuthSession
+      summary: The signed-in user, or null
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        What the dashboard asks on load.
+      security:
+      - {}
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      responses:
+        '200':
+          description: '`me` is null when signed out. Being signed out is not an error here.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+  /api/auth/signup:
+    post:
+      operationId: postAuthSignup
+      summary: Create an account and a workspace
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a hour per client address (`auth-api.ts`).
+
+        Rules for each field are in `Auth.signUp` (`services/api/src/auth.ts`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                name:
+                  type: string
+                password:
+                  type: string
+                orgName:
+                  type: string
+                code:
+                  type: string
+                  description: A sign-up code, when the server runs with `CONCORD_SIGNUP=code`.
+              required:
+              - email
+              - name
+              - password
+              - orgName
+      responses:
+        '201':
+          description: Signed up and signed in. Sets the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          headers:
+            set-cookie:
+              description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/signin:
+    post:
+      operationId: postAuthSignin
+      summary: Sign in with email and password
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per client address. After 10 wrong passwords for one email from one address, or 50 from anywhere, within 15 minutes, that email is locked out until the window passes (`auth-api.ts`, `:188-206`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+              required:
+              - email
+              - password
+      responses:
+        '200':
+          description: Signed in. Sets the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          headers:
+            set-cookie:
+              description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/signout:
+    post:
+      operationId: postAuthSignout
+      summary: Sign out
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Ends the session on this browser and clears the cookie. Succeeds when already signed out.
+      security: []
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/auth/password:
+    post:
+      operationId: postAuthPassword
+      summary: Set or change the password
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Rate limit: 10 a 15 minutes per user (`auth-api.ts`).
+
+        Rules are in `Auth.changePassword` (`services/api/src/auth.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current:
+                  type: string
+                  description: The current password. Not needed by an account that has none yet, such
+                    as a Google-only one.
+                next:
+                  type: string
+              required:
+              - next
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/switch-org:
+    post:
+      operationId: postAuthSwitchOrg
+      summary: Switch to another of the user's workspaces
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        See `Auth.switchOrg` (`services/api/src/auth.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                orgId:
+                  type: string
+              required:
+              - orgId
+      responses:
+        '200':
+          description: The signed-in user, workspace, role and workspaces.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/auth/invites/lookup:
+    post:
+      operationId: postAuthInvitesLookup
+      summary: Read an invitation before accepting it
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per client address (`auth-api.ts`).
+
+        An unknown, used or expired token is a 400: "This invitation is no longer valid. Ask for a new one."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: The token from the invitation link.
+              required:
+              - token
+      responses:
+        '200':
+          description: The invitation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteLookup'
+        '400':
+          $ref: '#/components/responses/E400'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/invites/accept:
+    post:
+      operationId: postAuthInvitesAccept
+      summary: Accept an invitation
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per client address (`auth-api.ts`).
+
+        Someone who already has an account must be signed in as it (`Auth.acceptInvite`, `services/api/src/auth.ts`).
+      security:
+      - {}
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                name:
+                  type: string
+                  description: For someone new.
+                password:
+                  type: string
+                  description: For someone new.
+              required:
+              - token
+      responses:
+        '200':
+          description: 'Already signed in: joined and switched to the workspace.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '201':
+          description: 'Someone new: account made, signed in, session cookie set.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          headers:
+            set-cookie:
+              description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/reset:
+    post:
+      operationId: postAuthReset
+      summary: Set a new password from a reset link
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Request body limit: **16 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per client address (`auth-api.ts`).
+
+        Reset links are made by an operator (`pnpm concord`). See `Auth.resetPassword` (`services/api/src/auth.ts`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+              required:
+              - token
+              - password
+      responses:
+        '200':
+          description: Password set and signed in. Sets the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          headers:
+            set-cookie:
+              description: 'The session cookie (`__Host-concord_session` on https, `concord_session` on
+                http): HttpOnly, SameSite=Strict, 30 days (`auth-api.ts`).'
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/google/start:
+    get:
+      operationId: getAuthGoogleStart
+      summary: Start Google sign-in
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Rate limit: 30 a 10 minutes per client address (`auth-api.ts`).
+
+        404 when Google sign-in is not set up on this server. Meant for a browser navigation, not a fetch.
+      security:
+      - {}
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - name: invite
+        in: query
+        schema:
+          type: string
+          maxLength: 200
+        description: An invitation token to accept on the way back.
+      - name: code
+        in: query
+        schema:
+          type: string
+          maxLength: 200
+        description: A sign-up code.
+      - name: link
+        in: query
+        schema:
+          type: string
+        description: 'Any value: connect Google to the signed-in user''s account instead of signing in.
+          Needs a session (401 without one).'
+      responses:
+        '302':
+          description: To Google's consent page. Sets a short-lived signed OAuth state cookie (`concord_oauth`,
+            10 minutes, SameSite=Lax).
+          headers:
+            location:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '429':
+          $ref: '#/components/responses/E429'
+  /api/auth/google/callback:
+    get:
+      operationId: getAuthGoogleCallback
+      summary: Google's redirect back
+      tags:
+      - Auth
+      description: |-
+        Source: `services/api/src/auth-api.ts`.
+
+        Called by Google, not by clients. 404 when Google sign-in is not set up.
+      security: []
+      parameters:
+      - name: code
+        in: query
+        schema:
+          type: string
+        description: From Google.
+      - name: state
+        in: query
+        schema:
+          type: string
+        description: From Google; must match the OAuth state cookie.
+      - name: error
+        in: query
+        schema:
+          type: string
+        description: From Google when the user cancelled.
+      responses:
+        '302':
+          description: 'Back to the dashboard: `/#/` when signed in, `/#/settings?linked=google` when
+            linked, or `/#/signin?error=<reason>` (`/#/settings?error=<reason>` when linking). Reasons:
+            `google_cancelled`, `google_failed`, `google_exists`, `google_invalid_email`, `google_mismatch`,
+            `google_unverified`, `signup_code` (`auth-api.ts`).'
+          headers:
+            location:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/E404'
+  /api/org/members:
+    get:
+      operationId: getOrgMembers
+      summary: Members, and pending invitations for owners
+      tags:
+      - Workspace
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      responses:
+        '200':
+          description: '`invites` is always empty for a member.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Members'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/org/invites:
+    post:
+      operationId: postOrgInvites
+      summary: Invite someone
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        An invalid email, or someone already in the workspace, is a 400 (`Auth.createInviteAs`, `services/api/src/auth.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                role:
+                  type: string
+                  enum:
+                  - member
+                  - owner
+                  description: Anything else counts as `member`.
+              required:
+              - email
+      responses:
+        '201':
+          description: The invitation, with the link to send. The token itself is only inside `link`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteCreated'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/org/invites/{inviteId}:
+    delete:
+      operationId: deleteOrgInvitesInviteId
+      summary: Withdraw an invitation
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Succeeds even when no such invitation is pending.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: inviteId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/org/members/{userId}:
+    patch:
+      operationId: patchOrgMembersUserId
+      summary: Change a member's role
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Someone not in the workspace, or demoting the last owner, is a 400 (`Auth.setRole`, `services/api/src/auth.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum:
+                  - member
+                  - owner
+              required:
+              - role
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+    delete:
+      operationId: deleteOrgMembersUserId
+      summary: Remove a member, or leave
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Anyone may remove themselves. Removing someone else takes an owner (403 otherwise). Leaving your only workspace, or removing the last owner, is a 400 (`Auth.removeMember`, `services/api/src/auth.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/org:
+    patch:
+      operationId: patchOrg
+      summary: Rename the workspace
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+              required:
+              - name
+      responses:
+        '200':
+          description: The signed-in user, workspace, role and workspaces.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+    delete:
+      operationId: deleteOrg
+      summary: Delete the workspace
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Deletes the workspace and its database, and signs this browser out.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm:
+                  type: string
+                  description: The workspace's name, exactly.
+              required:
+              - confirm
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/org/webhook:
+    get:
+      operationId: getOrgWebhook
+      summary: The alert webhook
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      responses:
+        '200':
+          description: The URL and signing secret, or nulls.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+    put:
+      operationId: putOrgWebhook
+      summary: Set or clear the alert webhook
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        See `Concord.setWebhook` (`services/api/src/concord.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  description: An https URL. Empty or missing clears it. Private and loopback targets
+                    are refused.
+      responses:
+        '200':
+          description: The new settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/org/settings:
+    get:
+      operationId: getOrgSettings
+      summary: Workspace settings
+      tags:
+      - Workspace
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+    patch:
+      operationId: patchOrgSettings
+      summary: Change workspace settings
+      tags:
+      - Workspace
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requireSecondSigner:
+                  type: boolean
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/overview:
+    get:
+      operationId: getOverview
+      summary: Every watched asset and its open breaks
+      tags:
+      - Assets
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: network
+        in: query
+        schema:
+          type: string
+          enum:
+          - mainnet
+          - testnet
+        description: Only this network. Any other value is ignored.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.overview` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/lookup:
+    get:
+      operationId: getLookup
+      summary: Look up an asset on the ledger
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Rate limit: 30 a minute per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: network
+        in: query
+        schema:
+          type: string
+          enum:
+          - mainnet
+          - testnet
+        description: Required.
+        required: true
+      - name: code
+        in: query
+        schema:
+          type: string
+        description: The asset code, `CODE:ISSUER`, or a contract id.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.lookup` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets:
+    post:
+      operationId: postAssets
+      summary: Watch an asset
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
+
+        400 once the workspace watches as many assets as the server allows (`CONCORD_MAX_ASSETS_PER_ORG`). Field rules: `Concord.watchAsset` (`services/api/src/concord.ts`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                network:
+                  type: string
+                  enum:
+                  - mainnet
+                  - testnet
+                asset:
+                  type: string
+                  description: '`CODE:ISSUER` or a contract id.'
+                name:
+                  type: string
+                ignore:
+                  type: array
+                  items:
+                    type: string
+                  description: Addresses to leave out of reconciliation.
+                decimals:
+                  type: integer
+                fromLedger:
+                  type: integer
+                  description: Replay from this ledger. Without it the service picks where to start.
+                instructionWindowHours:
+                  type: integer
+                  minimum: 1
+                  maximum: 720
+                  default: 72
+                movementWindowHours:
+                  type: integer
+                registerMaxAgeDays:
+                  type: integer
+              required:
+              - network
+              - asset
+      responses:
+        '201':
+          description: The asset. Indexing carries on in the background.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.assetSummary` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}:
+    get:
+      operationId: getAssetsId
+      summary: One asset
+      tags:
+      - Assets
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.assetSummary` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    patch:
+      operationId: patchAssetsId
+      summary: Change an asset's settings
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                ignore:
+                  type: array
+                  items:
+                    type: string
+                instructionWindowHours:
+                  type: integer
+                  minimum: 1
+                  maximum: 720
+                movementWindowHours:
+                  type: integer
+                registerMaxAgeDays:
+                  type:
+                  - integer
+                  - 'null'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.updateAsset` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+    delete:
+      operationId: deleteAssetsId
+      summary: Stop watching an asset and delete its data
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/archive:
+    post:
+      operationId: postAssetsIdArchive
+      summary: 'Archive an asset: keep its data, stop indexing'
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.assetSummary` after `archiveAsset` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/unarchive:
+    post:
+      operationId: postAssetsIdUnarchive
+      summary: Resume indexing an archived asset
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        **Owner only.** A member gets 403 (`api.ts`).
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 60 a 10 minutes per user, shared with sync (`api.ts`). Calls the ledger on demand, so it can answer 502.
+
+        400 when unarchiving would go over the workspace's asset limit.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.assetSummary` after `unarchiveAsset` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/sync:
+    post:
+      operationId: postAssetsIdSync
+      summary: Read the ledger up to now
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 60 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.sync` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/rebuild:
+    post:
+      operationId: postAssetsIdRebuild
+      summary: Replay the asset's history from the start
+      tags:
+      - Assets
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.assetSummary` after `rebuild` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/holdings:
+    get:
+      operationId: getAssetsIdHoldings
+      summary: Holdings, whole or one page
+      tags:
+      - Assets
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: asOf
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: 'Holdings at this time. Default: now.'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 100
+        description: Page size.
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+        description: Rows to skip.
+      - name: after
+        in: query
+        schema:
+          type: string
+        description: The last address of the previous page.
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: Filter by address.
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - units
+          - address
+          default: units
+        description: Order.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.holdings` (`services/api/src/concord.ts`). Any of `limit`,
+                  `offset`, `after`, `q` or `sort` asks for one page; with none, the full list comes back
+                  (`api.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/activity:
+    get:
+      operationId: getActivity
+      summary: The workspace's activity log
+      tags:
+      - Assets
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: asset
+        in: query
+        schema:
+          type: string
+        description: Only this asset.
+      - name: limit
+        in: query
+        schema:
+          type: integer
+        description: How many entries.
+      - name: before
+        in: query
+        schema:
+          type: integer
+        description: Entries before this id.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.activity` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/events:
+    get:
+      operationId: getAssetsIdEvents
+      summary: The asset's ledger events
+      tags:
+      - Assets
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: kind
+        in: query
+        schema:
+          type: string
+        description: Only this event kind.
+      - name: address
+        in: query
+        schema:
+          type: string
+        description: Only events for this address.
+      - name: limit
+        in: query
+        schema:
+          type: integer
+        description: How many.
+      - name: before
+        in: query
+        schema:
+          type: string
+        description: Events before this event id.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.events` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/templates/{kind}:
+    get:
+      operationId: getTemplatesKind
+      summary: A blank or example CSV template
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Kinds come from `packages/core/src/templates.ts`.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - register
+          - journal
+          - instructions
+          description: A trailing `.csv` is allowed.
+      - name: example
+        in: query
+        schema:
+          type: string
+          enum:
+          - '1'
+          - 'true'
+        description: Fill in example rows.
+      responses:
+        '200':
+          description: The CSV, as an attachment named `concord-<kind>-template.csv`.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/registers:
+    get:
+      operationId: getAssetsIdRegisters
+      summary: Imported registers
+      tags:
+      - Books
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.registers` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    post:
+      operationId: postAssetsIdRegisters
+      summary: Import a register, then reconcile it
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user, unless `reconcile` is false (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+                  description: The CSV file's text.
+                asOf:
+                  type: string
+                  format: date-time
+                  description: When the register was true.
+                source:
+                  type: string
+                  description: Where the file came from.
+                reconcile:
+                  type: boolean
+                  default: true
+                  description: '`false` imports without reconciling.'
+              required:
+              - csv
+              - asOf
+      responses:
+        '201':
+          description: 'Imported. `run` is the reconciliation, or null with `reconcile: false`.'
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.importRegister` (`services/api/src/concord.ts`) plus `run`.'
+        '200':
+          description: 'The same file was imported before: the existing register and its latest run come
+            back.'
+          content:
+            application/json:
+              schema:
+                type: object
+                description: 'As for 201, with `duplicate: true`.'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/registers/preview:
+    post:
+      operationId: postAssetsIdRegistersPreview
+      summary: Check a register file without importing it
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+                  description: The CSV file's text.
+                asOf:
+                  type: string
+                  format: date-time
+                rows:
+                  type: integer
+                  description: How many parsed rows to return in the preview.
+              required:
+              - csv
+              - asOf
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.previewRegister` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/journal/preview:
+    post:
+      operationId: postAssetsIdJournalPreview
+      summary: Check a journal file without importing it
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+                  description: The CSV file's text.
+                mode:
+                  type: string
+                  enum:
+                  - merge
+                  - replace
+                  description: '`merge` (default) keeps rows missing from the file; `replace` removes
+                    them.'
+                allowPartial:
+                  type: boolean
+                rows:
+                  type: integer
+                  description: How many parsed rows to return in the preview.
+              required:
+              - csv
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.previewJournal` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/instructions/preview:
+    post:
+      operationId: postAssetsIdInstructionsPreview
+      summary: Check an instruction file without importing it
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+                  description: The CSV file's text.
+                mode:
+                  type: string
+                  enum:
+                  - merge
+                  - replace
+                  description: '`merge` (default) keeps rows missing from the file; `replace` removes
+                    them.'
+                rows:
+                  type: integer
+                  description: How many parsed rows to return in the preview.
+              required:
+              - csv
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.previewInstructions` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/registers/{registerId}:
+    delete:
+      operationId: deleteAssetsIdRegistersRegisterId
+      summary: Delete an imported register
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: registerId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: A positive whole number of at most ten digits. Anything else is a 404 (`api.ts`).
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/journal:
+    get:
+      operationId: getAssetsIdJournal
+      summary: Journal entries, newest first
+      tags:
+      - Books
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+        description: How many.
+      - name: before
+        in: query
+        schema:
+          type: string
+        description: Entries before this one.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.journalPage` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    post:
+      operationId: postAssetsIdJournal
+      summary: Import journal entries
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+                  description: The CSV file's text.
+                mode:
+                  type: string
+                  enum:
+                  - merge
+                  - replace
+                  description: '`merge` (default) keeps rows missing from the file; `replace` removes
+                    them.'
+                allowPartial:
+                  type: boolean
+                  description: Import the good rows when some have problems.
+              required:
+              - csv
+      responses:
+        '201':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.importJournal` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+    delete:
+      operationId: deleteAssetsIdJournal
+      summary: Delete every journal entry
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.deleteJournal` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/journal/{entryRef}:
+    delete:
+      operationId: deleteAssetsIdJournalEntryRef
+      summary: Delete one journal entry
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: entryRef
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/instructions:
+    post:
+      operationId: postAssetsIdInstructions
+      summary: Import control instructions
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **10 MiB** (`api.ts`, `:75`).
+
+        `replace` refuses the whole file if any row has a problem. The file format is in `docs/controls-tab.md`.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+                  description: The CSV file's text.
+                mode:
+                  type: string
+                  enum:
+                  - merge
+                  - replace
+                  description: '`merge` (default) keeps rows missing from the file; `replace` removes
+                    them.'
+              required:
+              - csv
+      responses:
+        '201':
+          description: Counts of rows added, replaced and removed, and the rows skipped with their reasons.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.importInstructions` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/instructions/{instructionRef}:
+    delete:
+      operationId: deleteAssetsIdInstructionsInstructionRef
+      summary: Delete one instruction
+      tags:
+      - Books
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: instructionRef
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/reconciliations:
+    get:
+      operationId: getAssetsIdReconciliations
+      summary: Reconciliation runs
+      tags:
+      - Reconciliation
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.runs` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    post:
+      operationId: postAssetsIdReconciliations
+      summary: Reconcile the register against the chain
+      tags:
+      - Reconciliation
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registerId:
+                  type: integer
+                  minimum: 1
+                  description: 'Default: the latest register.'
+        description: Optional. An empty body, or none, reconciles the latest register.
+      responses:
+        '201':
+          description: The run.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.reconcile` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/reconciliations/{id}:
+    get:
+      operationId: getReconciliationsId
+      summary: One reconciliation run
+      tags:
+      - Reconciliation
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.run` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/reconciliations/{id}/report:
+    get:
+      operationId: getReconciliationsIdReport
+      summary: A run as a printable report
+      tags:
+      - Reconciliation
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      responses:
+        '200':
+          description: The report.
+          content:
+            text/html:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/actions:
+    get:
+      operationId: getAssetsIdActions
+      summary: Corporate actions
+      tags:
+      - Corporate actions
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.actions` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    post:
+      operationId: postAssetsIdActions
+      summary: Record a corporate action
+      tags:
+      - Corporate actions
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+        description: 'An `ActionInput` (`services/api/src/concord.ts`): a dividend, split or other action.
+          Fields are checked by `Concord.createAction` (`services/api/src/concord.ts`). See `docs/corporate-actions.md`.'
+      responses:
+        '201':
+          description: The action.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.createAction` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/actions/{id}:
+    get:
+      operationId: getActionsId
+      summary: One corporate action
+      tags:
+      - Corporate actions
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.action` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    delete:
+      operationId: deleteActionsId
+      summary: Delete a corporate action
+      tags:
+      - Corporate actions
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/actions/{id}/reconcile:
+    post:
+      operationId: postActionsIdReconcile
+      summary: Check a corporate action against the chain
+      tags:
+      - Corporate actions
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.reconcileAction` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/actions/{id}/void:
+    post:
+      operationId: postActionsIdVoid
+      summary: Void a corporate action
+      tags:
+      - Corporate actions
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user, shared by every route that reconciles (`api.ts`). Calls the ledger on demand, so it can answer 502.
+
+        A blank reason is a 400.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+              required:
+              - reason
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.voidAction` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/controls:
+    get:
+      operationId: getAssetsIdControls
+      summary: The controls log
+      tags:
+      - Controls
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: Control actions, pending and unverifiable instructions, breaks and a summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.controls` (`services/api/src/concord.ts`), built by `buildControlsLog`
+                  in `packages/core/src/controls.ts`. The rules are in `docs/controls.md`.'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/notes:
+    put:
+      operationId: putAssetsIdNotes
+      summary: Sign off a break
+      tags:
+      - Breaks
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        A break not in the current results is a 404. With a second signer required, the person who resolves a break cannot be the one who acknowledged it, or the one who imported the books (400). See `docs/signoff.md`.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: string
+                key:
+                  type: string
+                fingerprint:
+                  type: string
+                  description: The break's fingerprint, so a sign-off cannot land on a break that has
+                    since changed.
+                status:
+                  type: string
+                  enum:
+                  - open
+                  - acknowledged
+                  - resolved
+                note:
+                  type: string
+                  maxLength: 4000
+                  description: Required unless `status` is `open`.
+              required:
+              - scope
+              - key
+              - fingerprint
+        description: Only `fingerprint`, `status` and `note` are taken from the caller. Who signed is
+          the session's user (`api.ts`).
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.setNote` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/breaks:
+    get:
+      operationId: getAssetsIdBreaks
+      summary: Current breaks from every scope
+      tags:
+      - Breaks
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: assignee
+        in: query
+        schema:
+          type: string
+        description: A member id, or `none` for breaks nobody owns.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.breaks` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/notes/assignee:
+    put:
+      operationId: putAssetsIdNotesAssignee
+      summary: Assign a break to a member
+      tags:
+      - Breaks
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        An assignee who is not a member of this workspace is a 400.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: string
+                key:
+                  type: string
+                assigneeId:
+                  type:
+                  - string
+                  - 'null'
+                  description: A member of this workspace. `null` or missing clears it.
+              required:
+              - scope
+              - key
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.assignBreak` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+  /api/assets/{id}/notes/history:
+    get:
+      operationId: getAssetsIdNotesHistory
+      summary: Sign-off history
+      tags:
+      - Breaks
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: scope
+        in: query
+        schema:
+          type: string
+        description: Only this scope.
+      - name: key
+        in: query
+        schema:
+          type: string
+        description: Only this break.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.noteHistory` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/audit-packs:
+    get:
+      operationId: getAssetsIdAuditPacks
+      summary: Stored audit packs
+      tags:
+      - Export
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.auditPacks` (`services/api/src/concord.ts`).'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+    post:
+      operationId: postAssetsIdAuditPacks
+      summary: Build and store an audit pack
+      tags:
+      - Export
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Request body limit: **128 KB** (`api.ts`, `:75`).
+
+        Rate limit: 20 a 10 minutes per user (`api.ts`). Calls the ledger on demand, so it can answer 502.
+
+        The pack format is in `docs/audit-pack.md`.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from:
+                  type: string
+                  format: date-time
+                to:
+                  type: string
+                  format: date-time
+        description: Optional period. Empty values are ignored; a non-string is a 400.
+      responses:
+        '201':
+          description: The stored pack's record.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Concord.archivePack` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/audit-packs/{packId}:
+    get:
+      operationId: getAssetsIdAuditPacksPackId
+      summary: Download a stored audit pack
+      tags:
+      - Export
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: packId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 9999999999
+        description: A positive whole number of at most ten digits, written plainly. Anything else (`01`,
+          `1e0`, `0x10`) is a 404, not a 400 (`api.ts`).
+      responses:
+        '200':
+          description: The pack's exact stored bytes, as an attachment.
+          content:
+            application/json:
+              schema:
+                type: string
+          headers:
+            x-concord-pack-sha256:
+              description: SHA-256 of the pack's content (`pack.sha256`).
+              schema:
+                type: string
+            x-concord-bytes-sha256:
+              description: SHA-256 of the bytes in this response (`pack.bytesSha256`).
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+  /api/assets/{id}/export:
+    get:
+      operationId: getAssetsIdExport
+      summary: 'Export: the audit JSON, one CSV section, or the event stream'
+      tags:
+      - Export
+      description: 'Source: `services/api/src/api.ts`.'
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      - name: section
+        in: query
+        schema:
+          type: string
+        description: 'Without it: the audit export as JSON. `events`: every ledger event, streamed. Any
+          other section: that CSV (`Concord.exportCsv`, `services/api/src/concord.ts`); an unknown
+          one is a 400.'
+      - name: format
+        in: query
+        schema:
+          type: string
+          enum:
+          - csv
+          - ndjson
+          default: csv
+        description: With `section=events` only.
+      - name: id
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+        description: 'With a CSV section: one corporate action''s id.'
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: Start of the period. Must not be after `to` (`api.ts`).
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: End of the period.
+      - name: download
+        in: query
+        schema:
+          type: string
+        description: 'Any value, without `section`: send the JSON as an attachment.'
+      responses:
+        '200':
+          description: JSON without `section` (`Concord.auditExport`, `services/api/src/concord.ts`).
+            CSV for a section. With `section=events`, CSV or NDJSON (`application/x-ndjson`), streamed.
+          content:
+            application/json:
+              schema:
+                type: object
+            text/csv:
+              schema:
+                type: string
+            application/x-ndjson:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-concord_session
+      description: The session cookie when the public URL is https.
+    sessionCookieHttp:
+      type: apiKey
+      in: cookie
+      name: concord_session
+      description: The session cookie when the public URL is http, as in local development.
+  parameters:
+    WorkspaceHeader:
+      name: x-concord-org
+      in: header
+      required: false
+      schema:
+        type: string
+      description: The workspace id the calling tab is showing. A different id from the session's is a
+        409. Required on a browser request that changes something (`api.ts`).
+    AssetId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: The asset's id in this workspace. An asset in another workspace is a 404.
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+          description: A message meant for a person.
+        code:
+          type: string
+          enum:
+          - different_workspace
+          description: 'Only on the 409 for an `x-concord-org` that is not the session''s workspace.'
+    Ok:
+      type: object
+      required:
+      - ok
+      properties:
+        ok:
+          const: true
+    Role:
+      type: string
+      enum:
+      - owner
+      - member
+    Me:
+      type: object
+      description: '`me()` in `auth-api.ts`.'
+      required:
+      - user
+      - org
+      - role
+      - orgs
+      properties:
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+            hasPassword:
+              type: boolean
+            hasGoogle:
+              type: boolean
+        org:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        orgs:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              role:
+                $ref: '#/components/schemas/Role'
+          description: Every workspace the user belongs to.
+    Session:
+      type: object
+      required:
+      - me
+      properties:
+        me:
+          oneOf:
+          - $ref: '#/components/schemas/Me'
+          - type: 'null'
+    AuthConfig:
+      type: object
+      description: '`auth-api.ts`.'
+      properties:
+        signup:
+          type: string
+          enum:
+          - open
+          - code
+        google:
+          type: boolean
+          description: Whether Google sign-in is set up.
+        ephemeral:
+          type: boolean
+        networks:
+          type: array
+          items:
+            type: string
+            enum:
+            - mainnet
+            - testnet
+        defaultNetwork:
+          type: string
+          enum:
+          - mainnet
+          - testnet
+        passwordHelp:
+          type:
+          - string
+          - 'null'
+          description: Whom to ask for a reset link.
+    Members:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              email:
+                type: string
+              name:
+                type: string
+              role:
+                $ref: '#/components/schemas/Role'
+              joinedAt:
+                type: string
+                format: date-time
+          description: '`Auth.members` (`services/api/src/auth.ts`).'
+        invites:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              email:
+                type: string
+              role:
+                $ref: '#/components/schemas/Role'
+              createdAt:
+                type: string
+                format: date-time
+              expiresAt:
+                type: string
+                format: date-time
+    InviteCreated:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        expiresAt:
+          type: string
+          format: date-time
+        link:
+          type: string
+          description: '`<public URL>/#/invite/<token>`. Send it to the person invited.'
+    InviteLookup:
+      type: object
+      description: '`Auth.lookupInvite` (`services/api/src/auth.ts`).'
+      properties:
+        org:
+          type: string
+          description: The workspace's name.
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        hasAccount:
+          type: boolean
+          description: Whether that email already has an account.
+    Webhook:
+      type: object
+      properties:
+        url:
+          type:
+          - string
+          - 'null'
+        secret:
+          type:
+          - string
+          - 'null'
+          description: Signs each alert.
+    Settings:
+      type: object
+      properties:
+        requireSecondSigner:
+          type: boolean
+  responses:
+    E400:
+      description: 'Invalid: a missing or malformed field, or a body that is not a JSON object (`jsonBody`,
+        `auth-api.ts`).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E401:
+      description: 'No session, or a wrong password: "Sign in to continue."'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E403:
+      description: 'Not allowed: not an owner, or the request did not come from the dashboard''s origin.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E404:
+      description: No such thing in this workspace, or a numeric id written any other way than plainly.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E409:
+      description: 'Conflict: the tab shows another workspace, or the state does not allow it (for example
+        an email that already has an account).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E413:
+      description: 'The request body is over this route''s limit: "That upload is too large."'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E429:
+      description: Too many requests.
+      headers:
+        retry-after:
+          description: Seconds to wait.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E502:
+      description: The ledger's RPC or Horizon service failed (`ChainError`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
