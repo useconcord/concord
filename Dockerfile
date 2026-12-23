@@ -16,6 +16,17 @@ RUN pnpm build
 
 # Run with only what the server needs: its production dependencies and the built output.
 FROM node:24-slim
+# OCI labels. The release workflow passes VERSION and REVISION, so `docker inspect` on a published
+# image shows the tag and commit it was built from; a local build says "dev" and "unknown".
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="Concord" \
+      org.opencontainers.image.description="Concord API server and dashboard" \
+      org.opencontainers.image.source="https://github.com/useconcord/concord" \
+      org.opencontainers.image.url="https://github.com/useconcord/concord" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
 WORKDIR /app
 ENV NODE_ENV=production
 RUN corepack enable

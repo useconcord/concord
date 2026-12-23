@@ -230,9 +230,12 @@ HTTP/1.1 409 Conflict
 Content-Type: application/json; charset=UTF-8
 
 {
-  "error": "This tab is showing a different workspace. Reload it."
+  "error": "This tab is showing a different workspace. Reload it.",
+  "code": "different_workspace"
 }
 ```
+
+`code` is sent only with this error, so a client can tell it from other conflicts without reading the message.
 
 #### `429 Too Many Requests` (`TooMany`)
 

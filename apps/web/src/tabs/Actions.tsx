@@ -2,6 +2,7 @@ import { WarningList } from "../WarningList";
 import { useState } from "react";
 import { api, type Action, type AssetSummary } from "../api";
 import { BreakTable, MissingBreakNotice } from "../breaks";
+import { clearDraft, draftKey, readDraft, useKeepDraft } from "../drafts";
 import { useRouteQuery } from "../route";
 import {
   Addr,
@@ -96,6 +97,12 @@ function isoToLocal(iso: string | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** Where the form's draft is kept: one for a new action on the asset, and one for each action being edited. */
+const actionDraft = (assetId: string, action?: Action) =>
+  draftKey("action", assetId, action ? String(action.id) : "new");
+
+const ACTION_TYPES: readonly string[] = ["dividend", "split", "redemption"] satisfies Array<Action["type"]>;
+
 function NewAction({
   asset,
   assets,
@@ -110,20 +117,37 @@ function NewAction({
   onCancel?: () => void;
 }) {
   const params = initial?.params ?? {};
-  const [type, setType] = useState<Action["type"]>(initial?.type ?? "dividend");
-  const [label, setLabel] = useState(initial?.label ?? "");
-  const [record, setRecord] = useState(isoToLocal(initial?.recordTime));
-  const [until, setUntil] = useState(isoToLocal(typeof params.windowTo === "string" ? params.windowTo : undefined));
-  const [rate, setRate] = useState(
-    typeof params.ratePerUnit === "string" || typeof params.ratePerUnit === "number" ? String(params.ratePerUnit) : "",
-  );
-  const [payAsset, setPayAsset] = useState(typeof params.payAsset === "string" ? params.payAsset : asset.id);
-  const [payer, setPayer] = useState(typeof params.payer === "string" ? params.payer : "");
-  const [num, setNum] = useState(
-    typeof params.num === "string" || typeof params.num === "number" ? String(params.num) : "2",
-  );
-  const [den, setDen] = useState(
-    typeof params.den === "string" || typeof params.den === "number" ? String(params.den) : "1",
+  const text = (value: unknown, fallback = "") =>
+    typeof value === "string" || typeof value === "number" ? String(value) : fallback;
+  const original = {
+    type: initial?.type ?? "dividend",
+    label: initial?.label ?? "",
+    record: isoToLocal(initial?.recordTime),
+    until: isoToLocal(typeof params.windowTo === "string" ? params.windowTo : undefined),
+    rate: text(params.ratePerUnit),
+    payAsset: typeof params.payAsset === "string" ? params.payAsset : asset.id,
+    payer: typeof params.payer === "string" ? params.payer : "",
+    num: text(params.num, "2"),
+    den: text(params.den, "1"),
+  };
+  const draft = actionDraft(asset.id, initial);
+  const [start] = useState(() => {
+    const kept = readDraft(draft);
+    return kept && ACTION_TYPES.includes(kept.type ?? "") ? { ...original, ...kept } : original;
+  });
+  const [type, setType] = useState(start.type as Action["type"]);
+  const [label, setLabel] = useState(start.label);
+  const [record, setRecord] = useState(start.record);
+  const [until, setUntil] = useState(start.until);
+  const [rate, setRate] = useState(start.rate);
+  const [payAsset, setPayAsset] = useState(start.payAsset);
+  const [payer, setPayer] = useState(start.payer);
+  const [num, setNum] = useState(start.num);
+  const [den, setDen] = useState(start.den);
+  const discardDraft = useKeepDraft(
+    draft,
+    { type, label, record, until, rate, payAsset, payer, num, den },
+    original,
   );
   const [fieldErrors, setFieldErrors] = useState<NewActionErrors>({});
   const [previewData, setPreviewData] = useState<ActionPreviewResult>();
@@ -158,9 +182,11 @@ function NewAction({
           const body = buildBody();
           if (initial) {
             const updated = await api<Action>(`/actions/${initial.id}`, { method: "PATCH", body });
+            discardDraft();
             onDone(updated.id ?? initial.id);
           } else {
             const created = await api<Action>(`/assets/${asset.id}/actions`, { method: "POST", body });
+            discardDraft();
             onDone(created.id);
           }
         });
@@ -529,7 +555,12 @@ function Detail({
 }) {
   const { busy, error, run } = useAction();
   const remove = useAction();
-  const [editing, setEditing] = useState(false);
+  // Opens by itself when an edit was cut short, so the restored draft is on screen.
+  const [editing, setEditing] = useState(() => readDraft(actionDraft(asset.id, action)) !== undefined);
+  const cancelEdit = () => {
+    clearDraft(actionDraft(asset.id, action));
+    setEditing(false);
+  };
   const [changedNote, setChangedNote] = useState<string>();
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState("");
@@ -561,7 +592,8 @@ function Detail({
           <Button
             type="button"
             onClick={() => {
-              setEditing((v) => !v);
+              if (editing) cancelEdit();
+              else setEditing(true);
               setDeleting(false);
               setChangedNote(undefined);
             }}
@@ -590,7 +622,7 @@ function Detail({
           asset={asset}
           assets={assets}
           initial={action}
-          onCancel={() => setEditing(false)}
+          onCancel={cancelEdit}
           onDone={() => {
             setEditing(false);
             setChangedNote("Corporate action changed, re-snapshotted, and reconciled.");
@@ -605,6 +637,7 @@ function Detail({
             e.preventDefault();
             void remove.run(async () => {
               await api(`/actions/${action.id}`, { method: "DELETE" });
+              clearDraft(actionDraft(asset.id, action));
               setDeleting(false);
               setConfirm("");
               onDeleted();
@@ -753,7 +786,7 @@ export function Actions({
   const list = useLoad(() => api<Action[]>(`/assets/${asset.id}/actions`), [asset.id]);
   const [query, setQuery] = useRouteQuery();
   const selected = query.get("action");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => readDraft(actionDraft(asset.id)) !== undefined);
   // An action just saved is in the address before the reloaded list has it; that is not a bad link.
   const [saved, setSaved] = useState<string>();
   // The break stays only while its action does, and one from a link to a missing action never opens here.
@@ -782,7 +815,13 @@ export function Actions({
           Each action freezes holdings at its record time, works out what every holder is owed, and compares that with
           what the ledger shows afterwards.
         </p>
-        <Button variant="primary" onClick={() => setCreating(!creating)}>
+        <Button
+          variant="primary"
+          onClick={() => {
+            if (creating) clearDraft(actionDraft(asset.id));
+            setCreating(!creating);
+          }}
+        >
           {creating ? "Cancel" : "New action"}
         </Button>
       </div>

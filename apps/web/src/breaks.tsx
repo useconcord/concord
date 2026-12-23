@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Break, type ChainEvent } from "./api";
+import { draftKey, readDraft, useKeepDraft } from "./drafts";
 import { isMessageKey, t } from "./messages";
 import { useRouteQuery } from "./route";
 import { useMe } from "./session";
@@ -154,7 +155,9 @@ function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
 
 function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDone: () => void }) {
   const me = useMe();
-  const [note, setNote] = useState(item.note ?? "");
+  const draft = draftKey("note", assetId, item.noteScope, item.key);
+  const [note, setNote] = useState(() => readDraft(draft)?.note ?? item.note ?? "");
+  const discardDraft = useKeepDraft(draft, { note }, { note: item.note ?? "" });
   const { busy, error, run } = useAction();
   // Who signed is taken from the session on the server; nothing typed here can change it.
   const save = (status: Break["status"]) =>
@@ -165,6 +168,7 @@ function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDo
         method: "PUT",
         body: { scope: item.noteScope, key: item.key, fingerprint: item.fingerprint, status, note },
       });
+      discardDraft();
       onDone();
     });
   return (
@@ -329,7 +333,9 @@ export function BreakTable({
   // Unset keeps the order the server sent.
   const [ageSort, setAgeSort] = useState<"asc" | "desc">();
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
-  const [bulkNote, setBulkNote] = useState("");
+  const bulkDraft = draftKey("shared-note", assetId, JSON.stringify(link ?? {}));
+  const [bulkNote, setBulkNote] = useState(() => readDraft(bulkDraft)?.note ?? "");
+  const discardBulkDraft = useKeepDraft(bulkDraft, { note: bulkNote }, { note: "" });
   const [bulkError, setBulkError] = useState<string>();
   const [bulkBusy, setBulkBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number }>();
@@ -398,6 +404,7 @@ export function BreakTable({
 
     setBulkBusy(false);
     setFailures(failed);
+    if (failed.length === 0) discardBulkDraft();
     if (succeededKeys.size > 0) {
       setSelectedKeys((prev) => {
         const next = new Set(prev);

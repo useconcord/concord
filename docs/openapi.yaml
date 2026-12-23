@@ -3203,6 +3203,11 @@ components:
         error:
           type: string
           description: A message meant for a person.
+        code:
+          type: string
+          enum:
+          - different_workspace
+          description: 'Only on the 409 for an `x-concord-org` that is not the session''s workspace.'
     Ok:
       type: object
       required:

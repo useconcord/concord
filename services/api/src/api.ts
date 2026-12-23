@@ -53,7 +53,8 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
       console.error(err);
       return c.json({ error: "Something went wrong on the server." }, 500);
     }
-    return c.json({ error: err.message }, status);
+    const code = err instanceof Conflict ? err.code : undefined;
+    return c.json({ error: err.message, ...(code ? { code } : {}) }, status);
   });
 
   const tooLarge = (c: Context) => c.json({ error: "That upload is too large." }, 413);
@@ -117,7 +118,8 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
     const browserMutation =
       c.req.header("sec-fetch-site") !== undefined && !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
     if (browserMutation && !shown) throw new Conflict("This browser tab is missing its workspace context. Reload it.");
-    if (shown && shown !== session.org.id) throw new Conflict("This tab is showing a different workspace. Reload it.");
+    if (shown && shown !== session.org.id)
+      throw new Conflict("This tab is showing a different workspace. Reload it.", "different_workspace");
     c.set("session", session);
     c.set("ws", tenants.forOrg(session.org.id));
     c.set("actor", { id: session.user.id, label: `${session.user.name} <${session.user.email}>` });

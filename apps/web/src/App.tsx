@@ -1,19 +1,19 @@
 import { ArrowsClockwise, GearSix, SignOut } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
-import { api, type AssetSummary, type Network, type Overview as OverviewData } from "./api";
+import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  DIFFERENT_WORKSPACE,
+  api,
+  isDifferentWorkspace,
+  type AssetSummary,
+  type Network,
+  type Overview as OverviewData,
+} from "./api";
 import { EphemeralNotice, Invite, Reset, SignIn, SignUp, googleError } from "./Auth";
 import { Overview } from "./Overview";
-import { Settings } from "./Settings";
 import { SessionProvider, useMe, useSession } from "./session";
 import { focusRouteContent } from "./navigationFocus";
 import { TABS, useRoute, type Route, type TabKey } from "./route";
 import { APP_TITLE, routeDocumentTitle, useDocumentTitle } from "./title";
-import { Actions } from "./tabs/Actions";
-import { Controls } from "./tabs/Controls";
-import { Events } from "./tabs/Events";
-import { Export } from "./tabs/Export";
-import { Holdings } from "./tabs/Holdings";
-import { Reconciliation } from "./tabs/Reconciliation";
 import {
   Addr,
   Badge,
@@ -39,6 +39,16 @@ import {
   writeStoredTimeZone,
   type TimeZoneMode,
 } from "./ui";
+
+// The signed-out page needs none of these, so they load when first opened. This keeps the
+// first download inside the script budget in lighthouserc.json.
+const Settings = lazy(() => import("./Settings").then((m) => ({ default: m.Settings })));
+const Actions = lazy(() => import("./tabs/Actions").then((m) => ({ default: m.Actions })));
+const Controls = lazy(() => import("./tabs/Controls").then((m) => ({ default: m.Controls })));
+const Events = lazy(() => import("./tabs/Events").then((m) => ({ default: m.Events })));
+const Export = lazy(() => import("./tabs/Export").then((m) => ({ default: m.Export })));
+const Holdings = lazy(() => import("./tabs/Holdings").then((m) => ({ default: m.Holdings })));
+const Reconciliation = lazy(() => import("./tabs/Reconciliation").then((m) => ({ default: m.Reconciliation })));
 
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
 
@@ -280,9 +290,39 @@ function formatAgo(ms: number): string {
   return `${Math.floor(min / 60)}h ago`;
 }
 
+/** Shown over the page once the session is in another workspace, where nothing on it can work any more. */
+function DifferentWorkspace({ orgName, onReload }: { orgName: string; onReload: () => Promise<void> }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="different-workspace-title"
+      aria-describedby="different-workspace-detail"
+      className="fixed inset-x-0 top-0 z-20 border-b border-line bg-surface px-4 py-3"
+    >
+      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <p id="different-workspace-title" className="text-[13px] font-medium">
+            You switched workspace in another tab
+          </p>
+          <p id="different-workspace-detail" className="text-[13px] text-muted">
+            This tab still shows {orgName} and has stopped updating. Reload to continue. Anything not saved here will be
+            lost.
+          </p>
+          {error && <ErrorNote message={error} />}
+        </div>
+        <Button variant="primary" busy={busy} autoFocus onClick={() => void run(onReload)}>
+          Reload
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function Shell({ route }: { route: Route }) {
   const me = useMe();
-  const { config, network, setNetwork, signOut } = useSession();
+  const { adopt, config, network, setNetwork, signOut } = useSession();
+  const [stale, setStale] = useState(false);
   const [data, setData] = useState<OverviewData>();
   const [error, setError] = useState<string>();
   const [tick, setTick] = useState(0);
@@ -310,6 +350,12 @@ function Shell({ route }: { route: Route }) {
   };
 
   useEffect(() => {
+    const on = () => setStale(true);
+    addEventListener(DIFFERENT_WORKSPACE, on);
+    return () => removeEventListener(DIFFERENT_WORKSPACE, on);
+  }, []);
+
+  useEffect(() => {
     let live = true;
     setRefreshing(true);
     api<OverviewData>("/overview")
@@ -322,7 +368,8 @@ function Shell({ route }: { route: Route }) {
         setFailCount(0);
       })
       .catch((e: Error) => {
-        if (!live) return;
+        // The banner says it, once and with a way out.
+        if (!live || isDifferentWorkspace(e)) return;
         setError(e.message);
         setFailCount((n) => n + 1);
       })
@@ -344,9 +391,10 @@ function Shell({ route }: { route: Route }) {
   // and look more often while an asset is still being read for the first time.
   const settling = data?.assets.some((a) => a.state === "indexing") ?? false;
   useEffect(() => {
+    if (stale) return;
     const id = setInterval(reload, settling ? 4_000 : 30_000);
     return () => clearInterval(id);
-  }, [settling]);
+  }, [settling, stale]);
 
   // After signing in, the address still names the sign-in page.
   useEffect(() => {
@@ -373,10 +421,25 @@ function Shell({ route }: { route: Route }) {
     <ExplorerContext.Provider value={config.explorerUrl || DEFAULT_EXPLORER_URL}>
     <DisplayPrefsContext.Provider value={{ timeZone, localeNumbers }}>
       <NetworkContext.Provider value={asset?.network ?? network}>
-        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
+        {stale && (
+          <DifferentWorkspace
+            orgName={me.org.name}
+            onReload={async () => {
+              // Another workspace, or none, replaces this whole screen. The same one, switched back to
+              // meanwhile, carries on from here.
+              await adopt();
+              setStale(false);
+              reload();
+            }}
+          />
+        )}
+        <a href="#main" inert={stale} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
           Skip to content
         </a>
-        <div className="mx-auto grid min-h-[100dvh] max-w-[1400px] grid-cols-1 md:grid-cols-[232px_1fr]">
+        <div
+          inert={stale}
+          className={`mx-auto grid min-h-[100dvh] max-w-[1400px] grid-cols-1 md:grid-cols-[232px_1fr] ${stale ? "opacity-50" : ""}`}
+        >
           <aside className="flex flex-col gap-4 border-b border-line px-4 py-4 md:border-b-0 md:border-r md:py-6">
             <div className="flex items-center justify-between gap-2">
               <a href="#/" className="text-base font-semibold tracking-tight">
@@ -484,52 +547,54 @@ function Shell({ route }: { route: Route }) {
             <Notice>Testnet is a practice network. Nothing on these pages is a real security or a real holder.</Notice>
           )}
           <ErrorBoundary key={`${route.page}-${route.assetId ?? ""}-${route.tab}`}>
-            {route.page === "settings" ? (
-              <Settings query={route.query} />
-            ) : (
-              <>
-                {error && <ErrorNote message={data ? `Figures may be out of date. ${error}` : error} />}
-                {!data && !error && <Skeleton rows={8} />}
-                {data && route.page !== "asset" && <Overview assets={shown} network={network} onChange={reload} />}
-                {data && route.page === "asset" && !asset && (
-                  <div className="flex flex-col items-start gap-3">
-                    <ErrorNote message="This workspace is not watching that asset." />
-                    <a href="#/" className="text-[13px] font-medium text-accent hover:underline">
-                      All assets
-                    </a>
-                  </div>
-                )}
-                {asset && (
-                  <>
-                    <AssetHeader key={asset.id} asset={asset} onChange={reload} />
-                    <nav aria-label="Sections" className="flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--line)]">
-                      {TABS.map(([key, label]) => {
-                        const n = badge(asset, key);
-                        const active = key === route.tab;
-                        return (
-                          <a
-                            key={key}
-                            href={`#/a/${asset.id}/${key}`}
-                            aria-label={n > 0 ? `${label}, ${n} open ${n === 1 ? "break" : "breaks"}` : undefined}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-[13px] transition-colors duration-150 ${active ? "border-accent font-medium text-text" : "border-transparent text-muted hover:text-text"}`}
-                          >
-                            {label}
-                            {n > 0 && <Badge tone="bad">{n}</Badge>}
-                          </a>
-                        );
-                      })}
-                    </nav>
-                    {route.tab === "reconciliation" && <Reconciliation key={asset.id} asset={asset} onChange={reload} />}
-                    {route.tab === "holdings" && <Holdings key={asset.id} asset={asset} />}
-                    {route.tab === "actions" && <Actions key={asset.id} asset={asset} assets={shown} onChange={reload} />}
-                    {route.tab === "controls" && <Controls key={asset.id} asset={asset} onChange={reload} />}
-                    {route.tab === "events" && <Events key={asset.id} asset={asset} />}
-                    {route.tab === "export" && <Export key={asset.id} asset={asset} />}
-                  </>
-                )}
-              </>
-            )}
+            <Suspense fallback={<Skeleton rows={8} />}>
+              {route.page === "settings" ? (
+                <Settings query={route.query} />
+              ) : (
+                <>
+                  {error && <ErrorNote message={data ? `Figures may be out of date. ${error}` : error} />}
+                  {!data && !error && <Skeleton rows={8} />}
+                  {data && route.page !== "asset" && <Overview assets={shown} network={network} onChange={reload} />}
+                  {data && route.page === "asset" && !asset && (
+                    <div className="flex flex-col items-start gap-3">
+                      <ErrorNote message="This workspace is not watching that asset." />
+                      <a href="#/" className="text-[13px] font-medium text-accent hover:underline">
+                        All assets
+                      </a>
+                    </div>
+                  )}
+                  {asset && (
+                    <>
+                      <AssetHeader key={asset.id} asset={asset} onChange={reload} />
+                      <nav aria-label="Sections" className="flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--line)]">
+                        {TABS.map(([key, label]) => {
+                          const n = badge(asset, key);
+                          const active = key === route.tab;
+                          return (
+                            <a
+                              key={key}
+                              href={`#/a/${asset.id}/${key}`}
+                              aria-label={n > 0 ? `${label}, ${n} open ${n === 1 ? "break" : "breaks"}` : undefined}
+                              aria-current={active ? "page" : undefined}
+                              className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-[13px] transition-colors duration-150 ${active ? "border-accent font-medium text-text" : "border-transparent text-muted hover:text-text"}`}
+                            >
+                              {label}
+                              {n > 0 && <Badge tone="bad">{n}</Badge>}
+                            </a>
+                          );
+                        })}
+                      </nav>
+                      {route.tab === "reconciliation" && <Reconciliation key={asset.id} asset={asset} onChange={reload} />}
+                      {route.tab === "holdings" && <Holdings key={asset.id} asset={asset} />}
+                      {route.tab === "actions" && <Actions key={asset.id} asset={asset} assets={shown} onChange={reload} />}
+                      {route.tab === "controls" && <Controls key={asset.id} asset={asset} onChange={reload} />}
+                      {route.tab === "events" && <Events key={asset.id} asset={asset} />}
+                      {route.tab === "export" && <Export key={asset.id} asset={asset} />}
+                    </>
+                  )}
+                </>
+              )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

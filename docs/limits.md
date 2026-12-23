@@ -25,6 +25,7 @@ Which of these are next to fall, and what never will, is in
   password resets go through the operator. See [`docs/adr/0003-no-email.md`](./adr/0003-no-email.md) for the
   architectural decision and threat model.
 - **Scale.** One process, one SQLite file per workspace, holdings replayed from events in
-  memory. It has run an asset with a thousand holders and seven thousand events comfortably; it
-  has not been load-tested beyond that.
+  memory. It has run an asset with a thousand holders and seven thousand events comfortably.
+  A load test with 100,000-row registers completes, but each import takes many seconds and holds up
+  requests from every workspace meanwhile; see [`performance.md`](./performance.md#http-load-test).
 - **Splits.** Fractions of the smallest unit are dropped; cash in lieu is not modelled.

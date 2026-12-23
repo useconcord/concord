@@ -2,6 +2,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Set by the server on the few errors the dashboard acts on. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -17,6 +19,13 @@ export function showOrg(orgId: string | undefined): void {
 /** Raised when the server no longer recognises the session, wherever the call came from. */
 export const UNAUTHORIZED = "concord:unauthorized";
 
+/** Raised when the session has moved to another workspace than the one this tab shows. */
+export const DIFFERENT_WORKSPACE = "concord:different-workspace";
+/** The server's `code` for it. The status alone is not enough: a taken email is a 409 too. */
+const DIFFERENT_WORKSPACE_CODE = "different_workspace";
+export const isDifferentWorkspace = (e: unknown): boolean =>
+  e instanceof ApiError && e.code === DIFFERENT_WORKSPACE_CODE;
+
 function headers(json: boolean): HeadersInit {
   const h: Record<string, string> = {};
   if (json) h["content-type"] = "application/json";
@@ -24,13 +33,17 @@ function headers(json: boolean): HeadersInit {
   return h;
 }
 
-async function failure(res: Response, fallback: string, path: string): Promise<ApiError> {
-  const detail = (await res.json().catch(() => null)) as { error?: string } | null;
+/** `org` is the workspace the call was made for. */
+async function failure(res: Response, fallback: string, path: string, org: string | undefined): Promise<ApiError> {
+  const detail = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
   // Credential-entry and invite errors do not imply the active session expired.
   const sessionEndpoint = path === "/auth/me" || path === "/auth/session";
   const protectedEndpoint = !path.startsWith("/auth/") || sessionEndpoint;
   if (res.status === 401 && protectedEndpoint) window.dispatchEvent(new Event(UNAUTHORIZED));
-  return new ApiError(detail?.error ?? `${fallback} (${res.status})`, res.status);
+  // An answer to a call made before the tab moved on says nothing about what it shows now.
+  if (detail?.code === DIFFERENT_WORKSPACE_CODE && org === shownOrg)
+    window.dispatchEvent(new Event(DIFFERENT_WORKSPACE));
+  return new ApiError(detail?.error ?? `${fallback} (${res.status})`, res.status, detail?.code);
 }
 
 /** How long a call may take before it is given up on. Uploads read and parse a whole file, so they get longer. */
@@ -52,6 +65,7 @@ export interface ApiInit {
 class Unreachable extends ApiError {}
 
 async function attempt<T>(path: string, method: string, init: ApiInit, timeoutMs: number): Promise<T> {
+  const org = shownOrg;
   const controller = new AbortController();
   let timedOut = false;
   // A timer of our own rather than AbortSignal.timeout, so one limit covers the answer and the reading of its body.
@@ -82,7 +96,7 @@ async function attempt<T>(path: string, method: string, init: ApiInit, timeoutMs
       throw new Unreachable("The Concord server is not reachable. Check your connection and try again.", 0);
     }
     try {
-      if (!res.ok) throw await failure(res, "Request failed", path);
+      if (!res.ok) throw await failure(res, "Request failed", path, org);
       if (res.status === 204) return undefined as T;
       try {
         return (await res.json()) as T;
@@ -114,11 +128,14 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
 }
 
 /** Downloads go through fetch so a failure can be shown in place instead of on a blank page. */
-export async function download(path: string, fallbackName: string): Promise<void> {
+export async function download(path: string, fallbackName: string): Promise<string> {
+  const org = shownOrg;
   const res = await fetch(`/api${path}`, { headers: headers(false), credentials: "same-origin" });
-  if (!res.ok) throw await failure(res, "Download failed", path);
+  if (!res.ok) throw await failure(res, "Download failed", path, org);
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
+  const bytes = await res.arrayBuffer();
+  const type = res.headers.get("content-type") ?? "application/octet-stream";
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -131,6 +148,7 @@ export async function download(path: string, fallbackName: string): Promise<void
     // Keep the URL alive long enough for the download to start.
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
+  return new TextDecoder().decode(bytes);
 }
 
 export type Network = "mainnet" | "testnet";

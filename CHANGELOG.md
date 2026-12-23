@@ -53,9 +53,16 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   server did not answer in time" after 30 seconds (5 minutes for a register, journal or
   instructions upload), a read that never got through is tried once more, and writes are never
   repeated (#836).
+- A tab left on the old workspace after a switch in another tab says so in one banner with a Reload
+  button and stops polling, instead of repeating a small error with no way out. The API's 409 for it
+  now carries `code: "different_workspace"` (#830).
 
 ### Added
 
+- Release tags publish a `linux/amd64` + `linux/arm64` container image to `ghcr.io/useconcord/concord` with OCI labels, an SBOM and a provenance attestation.
+- A sign-off note or corporate action you were typing when your session expired is back in its form
+  after you sign in again (#834). Drafts stay in that browser tab, are deleted when you save, cancel
+  the action form or sign out, and are never shown to another person who signs in.
 - The Reconciliation tab lists the loaded journal entries with their matched status, deletes one or
   all of them, and says how many entries the last import overwrote. The API gains
   `GET /api/assets/:id/journal` and `DELETE /api/assets/:id/journal` (#824).
