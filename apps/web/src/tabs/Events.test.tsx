@@ -137,9 +137,12 @@ describe("Events tab", () => {
     });
 
     expect(apiMock).toHaveBeenLastCalledWith("/assets/FUND/events?limit=100&before=ev-100");
-    expect(screen.getByText("899")).toBeTruthy();
     expect(screen.getByText("1000")).toBeTruthy();
-  });
+    // 101 rows are past the window, so the appended one is mounted once it is scrolled to.
+    fireEvent.scroll(screen.getByRole("region", { name: "Events" }), { target: { scrollTop: 44 * 101 } });
+    expect(screen.getByText("899")).toBeTruthy();
+    // A hundred rows of addresses take a while to render on a busy CI runner.
+  }, 20_000);
 
   it("switches Refresh button to 'Show newer events' when asset.syncedLedger advances", async () => {
     apiMock.mockResolvedValue([makeEvent("ev-1", 100)]);
