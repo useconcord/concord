@@ -1,7 +1,7 @@
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AssetSummary, type ChainEvent } from "../api";
-import { Addr, Button, Empty, ErrorNote, Field, PagedTable, Skeleton, Tx, Units, inputClass, localToIso, when } from "../ui";
+import { PagedTable, Addr, Button, Empty, ErrorNote, Field, Skeleton, Tx, Units, inputClass, localToIso, when } from "../ui";
 
 const KINDS: Array<[string, string]> = [
   ["", "All events"],
@@ -82,7 +82,6 @@ export function Events({ asset }: { asset: AssetSummary }) {
 
   const hasFilter = Boolean(kind || address || txFilter || from || to);
   const stale = rows !== undefined && asset.syncedLedger !== readAt;
-  const columns = ["Closed", "Ledger", "Event", "From", "To", "Units", "Transaction"];
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end gap-3">
@@ -145,9 +144,20 @@ export function Events({ asset }: { asset: AssetSummary }) {
       {visible && visible.length > 0 && (
         <div aria-busy={busy} className={busy ? "opacity-50 transition-opacity" : "transition-opacity"}>
           <PagedTable
-            columns={columns}
+            label="Events"
             rows={visible}
             rowKey={(e) => e.id}
+            head={
+              <>
+                <th>Closed</th>
+                <th className="r">Ledger</th>
+                <th>Event</th>
+                <th>From</th>
+                <th>To</th>
+                <th className="r">Units</th>
+                <th>Transaction</th>
+              </>
+            }
             renderRow={(e) => (
               <>
                 <td className="whitespace-nowrap text-[13px]">{when(e.closedAt)}</td>
@@ -174,4 +184,3 @@ export function Events({ asset }: { asset: AssetSummary }) {
     </div>
   );
 }
-// Find-in-page only searches rows currently rendered by the virtualised table.

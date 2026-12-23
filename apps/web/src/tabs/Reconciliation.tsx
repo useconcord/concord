@@ -12,7 +12,6 @@ import {
   type RegisterFile,
   type Run,
   type RunSummary,
-  type PositionLine,
 } from "../api";
 import { BreakTable, MissingBreakNotice } from "../breaks";
 import { useRouteQuery } from "../route";
@@ -32,7 +31,6 @@ import {
   Skeleton,
   StatusBadge,
   TableWrap,
-  PagedTable,
   TemplateLink,
   Tx,
   Units,
@@ -43,6 +41,7 @@ import {
   useAction,
   useLoad,
   when,
+  PagedTable,
 } from "../ui";
 
 export async function sha256Utf8(text: string): Promise<string> {
@@ -739,7 +738,6 @@ function MatchedMovements({ matches }: { matches: MovementMatch[] }) {
   const pageCount = Math.max(1, Math.ceil(matches.length / MATCHES_PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const slice = matches.slice(safePage * MATCHES_PAGE_SIZE, (safePage + 1) * MATCHES_PAGE_SIZE);
-  const columns = ["Journal ref", "Ledger event", "Transaction", "Matched by"];
 
   return (
     <Section
@@ -756,23 +754,30 @@ function MatchedMovements({ matches }: { matches: MovementMatch[] }) {
         ) : (
           <div className="flex flex-col gap-3">
             <TableWrap>
-              <PagedTable
-                columns={columns}
-                rows={slice}
-                rowKey={(m, idx) => `${m.ref}-${m.eventId}-${idx}`}
-                renderRow={(m) => (
-                  <>
-                    <td className="num font-medium">{m.ref}</td>
-                    <td className="num text-[13px] text-muted">{m.eventId}</td>
-                    <td>
-                      <Tx hash={m.txHash} />
-                    </td>
-                    <td>
-                      {m.by === "tx_hash" ? <Badge tone="ok">tx_hash</Badge> : <Badge tone="warn">attributes</Badge>}
-                    </td>
-                  </>
-                )}
-              />
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Journal ref</th>
+                    <th>Ledger event</th>
+                    <th>Transaction</th>
+                    <th>Matched by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {slice.map((m, idx) => (
+                    <tr key={`${m.ref}-${m.eventId}-${idx}`}>
+                      <td className="num font-medium">{m.ref}</td>
+                      <td className="num text-[13px] text-muted">{m.eventId}</td>
+                      <td>
+                        <Tx hash={m.txHash} />
+                      </td>
+                      <td>
+                        {m.by === "tx_hash" ? <Badge tone="ok">tx_hash</Badge> : <Badge tone="warn">attributes</Badge>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </TableWrap>
             {pageCount > 1 && (
               <div className="flex items-center justify-between gap-2 text-xs text-muted">
@@ -812,8 +817,6 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
   const [journalVersion, setJournalVersion] = useState(0);
   // Kept here rather than in the import form, which closes when an import also re-runs.
   const [lastImport, setLastImport] = useState<JournalImport>();
-  const [posPage, setPosPage] = useState(0);
-  const POSITIONS_PAGE_SIZE = 100;
 
   const toggleSort = (col: PositionSort) => {
     if (sortBy === col) {
@@ -822,7 +825,6 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
       setSortBy(col);
       setSortDir(col === "address" ? "asc" : "desc");
     }
-    setPosPage(0);
   };
   // One read, in order: the list decides which run to show, so a run that was just deleted
   // along with its register is never asked for.
@@ -918,10 +920,6 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
       return sortDir === "asc" ? cmp : -cmp;
     });
   const sortArrow = (col: PositionSort) => (sortBy === col ? (sortDir === "asc" ? " ↑" : " ↓") : "");
-  const posPageCount = Math.max(1, Math.ceil(lines.length / POSITIONS_PAGE_SIZE));
-  const safePosPage = Math.min(posPage, posPageCount - 1);
-  const posSlice = lines.slice(safePosPage * POSITIONS_PAGE_SIZE, (safePosPage + 1) * POSITIONS_PAGE_SIZE);
-  const posColumns = ["Address", "Register holders", "Chain", "Register", "Difference", "Chain status", "Register status"];
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1040,7 +1038,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                 <input
                   type="search"
                   value={posQuery}
-                  onChange={(e) => { setPosPage(0); filter({ q: e.target.value }); }}
+                  onChange={(e) => filter({ q: e.target.value })}
                   placeholder="Search address or holder ID…"
                   aria-label="Search positions"
                   className={`${inputClass} w-56`}
@@ -1049,7 +1047,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                   <input
                     type="checkbox"
                     checked={onlyBreaks}
-                    onChange={(e) => { setPosPage(0); filter({ positions: e.target.checked ? undefined : "all" }); }}
+                    onChange={(e) => filter({ positions: e.target.checked ? undefined : "all" })}
                   />
                   Only unmatched
                 </label>
@@ -1057,7 +1055,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                   <input
                     type="checkbox"
                     checked={onlyStatusMismatch}
-                    onChange={(e) => { setPosPage(0); filter({ status: e.target.checked ? "mismatch" : undefined }); }}
+                    onChange={(e) => filter({ status: e.target.checked ? "mismatch" : undefined })}
                   />
                   Status mismatch
                 </label>
@@ -1069,62 +1067,75 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                 {onlyBreaks && !onlyStatusMismatch && !q ? "No unmatched positions." : "No matching positions."}
               </p>
             ) : (
-              <>
-                <TableWrap>
-                  <PagedTable
-                    columns={posColumns}
-                    rows={posSlice}
-                    rowKey={(l) => l.address}
-                    renderRow={(l) => (
-                      <>
-                        <td>
-                          <Addr value={l.address} />
-                        </td>
-                        <td className="text-[13px]">
-                          {l.holderIds.join(", ") || <span className="text-muted">none</span>}
-                        </td>
-                        <td className="r">
-                          <Units value={l.chainUnits} />
-                        </td>
-                        <td className="r">
-                          <Units value={l.registerUnits} />
-                        </td>
-                        <td className="r">
-                          <Units value={l.difference} signed />
-                        </td>
-                        <td>{l.chainStatus && <StatusBadge status={l.chainStatus} />}</td>
-                        <td>{l.registerStatus && <StatusBadge status={l.registerStatus} />}</td>
-                      </>
-                    )}
-                  />
-                </TableWrap>
-                {posPageCount > 1 && (
-                  <div className="flex items-center justify-between gap-2 text-xs text-muted">
-                    <span>
-                      Page {safePosPage + 1} of {posPageCount} ({lines.length} positions)
-                    </span>
-                    <div className="flex gap-2">
-                      <Button
+              <PagedTable
+                label="Positions"
+                rows={lines}
+                rowKey={(l) => l.address}
+                head={
+                  <>
+                    <th>
+                      <button
                         type="button"
-                        disabled={safePosPage === 0}
-                        onClick={() => setPosPage((p) => Math.max(0, p - 1))}
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("address")}
                       >
-                        Previous
-                      </Button>
-                      <Button
+                        Address{sortArrow("address")}
+                      </button>
+                    </th>
+                    <th>Register holders</th>
+                    <th className="r">
+                      <button
                         type="button"
-                        disabled={safePosPage >= posPageCount - 1}
-                        onClick={() => setPosPage((p) => Math.min(posPageCount - 1, p + 1))}
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("chain")}
                       >
-                        Next
-                      </Button>
-                    </div>
-                  </div>
+                        Chain{sortArrow("chain")}
+                      </button>
+                    </th>
+                    <th className="r">
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("register")}
+                      >
+                        Register{sortArrow("register")}
+                      </button>
+                    </th>
+                    <th className="r">
+                      <button
+                        type="button"
+                        className="font-medium hover:underline"
+                        onClick={() => toggleSort("diff")}
+                      >
+                        Difference{sortArrow("diff")}
+                      </button>
+                    </th>
+                    <th>Chain status</th>
+                    <th>Register status</th>
+                  </>
+                }
+                renderRow={(l) => (
+                  <>
+                    <td>
+                      <Addr value={l.address} />
+                    </td>
+                    <td className="text-[13px]">
+                      {l.holderIds.join(", ") || <span className="text-muted">none</span>}
+                    </td>
+                    <td className="r">
+                      <Units value={l.chainUnits} />
+                    </td>
+                    <td className="r">
+                      <Units value={l.registerUnits} />
+                    </td>
+                    <td className="r">
+                      <Units value={l.difference} signed />
+                    </td>
+                    <td>{l.chainStatus && <StatusBadge status={l.chainStatus} />}</td>
+                    <td>{l.registerStatus && <StatusBadge status={l.registerStatus} />}</td>
+                  </>
                 )}
-                <p className="text-xs text-muted">
-                  Positions are paginated; browser find-in-page only searches the current page.
-                </p>
-              </>
+              />
             )}
             <p className="num break-all text-xs text-muted">Register file sha256 {r.registerSha256}</p>
           </Section>
