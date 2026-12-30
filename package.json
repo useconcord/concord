@@ -19,7 +19,8 @@
     "start": "pnpm --filter @concord/api start",
     "concord": "pnpm --silent --filter @concord/api cli",
     "demo:testnet": "pnpm --filter @concord/api demo:testnet",
-    "demo:load": "pnpm --filter @concord/api demo:load"
+    "demo:load": "pnpm --filter @concord/api demo:load",
+    "demo:proof": "pnpm --filter @concord/api demo:proof"
   },
   "devDependencies": {
     "eslint": "^10.13.0",
