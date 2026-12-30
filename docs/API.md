@@ -44,6 +44,7 @@ curl -fsS -b cookies.txt \
 |---|---|---|---|---|
 | `GET /api/health` | public | — | `200` `{ ok: true }` (pings `control.db`) | none |
 | `POST /api/client-errors` | public | `{ message, componentStack?, route?, appVersion? }` (up to 16 KiB) | `204` (logs the crash); `400`/`413`/`429` | 20 / 10 min per IP |
+| `GET /api/proofs/:asset/:pack` | public | — | `200` the proof recorded on testnet for an audit pack digest; `400`/`404`/`429`/`502` | 60 / 10 min per IP |
 
 ---
 
@@ -156,6 +157,8 @@ All routes below require a valid session cookie (and `x-concord-org` on browser 
 | `GET /api/assets/:id/audit-packs` | member | — | `200` list of archived audit packs (`id`, `sha256`, `bytesSha256`, period); `404` | none |
 | `POST /api/assets/:id/audit-packs` | member | Optional `{ from?, to? }` (ISO date-time strings) | `201` archived audit pack summary; `400`/`404` | 20 / 10 min per user (`export`) |
 | `GET /api/assets/:id/audit-packs/:packId` | member | — | `200` `application/json` attachment + `X-Concord-Pack-Sha256` & `X-Concord-Bytes-Sha256` headers; `404` | none |
+| `POST /api/assets/:id/proofs/prepare` | member | — | `200` `{ status: "ready", xdr, signer, pack, … }` to sign, or `{ status: "refused", breaks }`; `400`/`404`/`502` | 20 / 10 min per user (`proofs`) |
+| `POST /api/assets/:id/proofs` | member | `{ xdr }` (signed) | `200` `{ hash, status, pack }` with status `accepted`, `refused` or `pending`; `400`/`404`/`502` | 20 / 10 min per user (`proofs`) |
 | `GET /api/assets/:id/export` | member | Query: `section?` (`events` or CSV section), `format?` (`csv` \| `ndjson` for `events`), `from?`, `to?`, `id?`, `download?` | `200` JSON audit pack (default), streamed CSV/NDJSON (`section=events`), or CSV section; `400`/`404` | none |
 
 ---

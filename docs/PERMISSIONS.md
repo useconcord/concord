@@ -79,6 +79,8 @@ Audit-recorded actions write an entry to the workspace `activity` log (`logActiv
 | `GET /api/assets/:id/audit-packs` | List audit packs | Yes | Yes | No |
 | `POST /api/assets/:id/audit-packs` | Generate audit pack | Yes | Yes | No |
 | `GET /api/assets/:id/audit-packs/:packId` | Download audit pack | Yes | Yes | No |
+| `POST /api/assets/:id/proofs/prepare` | Check the register on Stellar and prepare a proof | Yes | Yes | No |
+| `POST /api/assets/:id/proofs` | Send a proof signed by the asset's admin | Yes | Yes | No |
 | `GET /api/assets/:id/export` | Export workspace data | Yes | Yes | No |
 
 ### Corporate Actions

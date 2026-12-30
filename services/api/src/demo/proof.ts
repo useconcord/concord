@@ -1,12 +1,11 @@
 /**
  * The register proof contract, end to end on Stellar testnet.
  *
- * Creates a practice fund with invented holders, deploys the contract (or uses the one in
- * CONCORD_PROOF_CONTRACT), publishes a register that matches the chain, then sends the same
+ * Creates a practice fund with invented holders, uses the deployed contract (or deploys the Wasm
+ * file it is given), publishes a register that matches the chain, then sends the same
  * register with one unit added to one holder and shows Stellar refusing it.
  *
- *   stellar contract build --manifest-path contracts/register-proof/Cargo.toml
- *   pnpm demo:proof <path to register_proof.wasm>
+ *   pnpm demo:proof [path to register_proof.wasm]
  *
  * Every account is made fresh and is worthless. The issuer's key is kept in the data directory,
  * which git ignores, so the same fund can publish again.
@@ -103,8 +102,6 @@ function signedBySource(contract: string, fn: string, args: xdr.ScVal[]): xdr.So
 
 async function main(): Promise<void> {
   const wasmPath = process.argv[2];
-  const existing = process.env.CONCORD_PROOF_CONTRACT;
-  if (!wasmPath && !existing) throw new Error("pass the path to register_proof.wasm, or set CONCORD_PROOF_CONTRACT");
 
   const issuer = Keypair.random();
   const fund = new Asset("ACMEF", issuer.publicKey());
@@ -139,10 +136,10 @@ async function main(): Promise<void> {
   await must("fund, holders and shares", setupTx);
   await call("asset contract", issuer, Operation.createStellarAssetContract({ asset: fund }));
 
-  let contract = existing;
+  let contract = config.proofContract;
   let deployTx: string | undefined;
-  if (!contract) {
-    const wasm = readFileSync(wasmPath!);
+  if (wasmPath) {
+    const wasm = readFileSync(wasmPath);
     await call("upload register proof", issuer, Operation.uploadContractWasm({ wasm }));
     const { result } = await call(
       "deploy register proof",

@@ -74,6 +74,8 @@ export interface Config {
   ephemeral: boolean;
   /** Optional ed25519 private key in PEM format to sign audit packs. */
   signingKey?: string;
+  /** The testnet contract that checks and records register proofs. */
+  proofContract: string;
   google?: { clientId: string; clientSecret: string };
   /** scrypt work factors for new password hashes. Unset keeps the built-in default. */
   passwordCost?: { N: number; r: number; p: number };
@@ -85,6 +87,9 @@ export interface Config {
 
 /** Default block explorer URL template (Stellar Expert). */
 export const DEFAULT_EXPLORER_URL = "https://stellar.expert/explorer/{network}/{kind}/{id}";
+
+/** The register proof contract on testnet; see contracts/register-proof. */
+export const DEFAULT_PROOF_CONTRACT = "CA2XB7A2ONQS2SKB7UZY53UNW33RGHAWRYXBAFBINHXQB4VFGZ3JMFNN";
 
 /** Longest CONCORD_PASSWORD_HELP accepted: a sentence or two of contact details, not a page. */
 export const PASSWORD_HELP_MAX = 500;
@@ -325,7 +330,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
     maxAssetsPerOrg: integer(env, "CONCORD_MAX_ASSETS", 10, 1, 1000),
     maxInvitesPerOrg: integer(env, "CONCORD_MAX_INVITES", 100, 1, 10000),
     ephemeral: flag(env, "CONCORD_EPHEMERAL", false),
+    proofContract: env.CONCORD_PROOF_CONTRACT?.trim() || DEFAULT_PROOF_CONTRACT,
   };
+  if (!/^C[A-Z2-7]{55}$/.test(config.proofContract)) {
+    throw new Error("CONCORD_PROOF_CONTRACT must be a contract ID: C followed by 55 letters and digits");
+  }
   const passwordHelp = env.CONCORD_PASSWORD_HELP?.trim();
   if (passwordHelp) {
     if (passwordHelp.length > PASSWORD_HELP_MAX) {

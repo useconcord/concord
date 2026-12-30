@@ -110,6 +110,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Ok'
+  /api/proofs/{asset}/{pack}:
+    get:
+      operationId: getProofsAssetPack
+      summary: Look up the published proof for an audit pack
+      tags:
+      - Export
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Reads the register proof contract on testnet. Needs no session: the record is already on a
+        public ledger. 60 requests per 10 minutes per IP. 404 when no proof is recorded.
+      security: []
+      parameters:
+      - name: asset
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The asset's contract ID.
+      - name: pack
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F]{64}$
+        description: The audit pack's `sha256`.
+      responses:
+        '200':
+          description: What the contract recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`Proof` (`services/api/src/proof.ts`) with `network` and `contract`; `units` is a string in the smallest unit.'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
   /api/client-errors:
     post:
       operationId: postClientErrors
@@ -3092,6 +3134,100 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+  /api/assets/{id}/proofs/prepare:
+    post:
+      operationId: postAssetsIdProofsPrepare
+      summary: Check the register on Stellar and prepare a proof to sign
+      tags:
+      - Export
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Rate limit: 20 a 10 minutes per user, shared with sending. Calls the ledger, so it can answer 502.
+
+        `status: "ready"` stores the audit pack and returns an unsigned transaction for the asset's
+        admin. `status: "refused"` lists the lines the contract says are wrong and stores nothing.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: A transaction to sign, or the lines that do not match.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`PreparedProof` (`services/api/src/concord.ts`).'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
+  /api/assets/{id}/proofs:
+    post:
+      operationId: postAssetsIdProofs
+      summary: Send a signed proof to Stellar
+      tags:
+      - Export
+      description: |-
+        Source: `services/api/src/api.ts`.
+
+        Accepts only a proof this workspace prepared for this asset. Rate limit: 20 a 10 minutes
+        per user, shared with preparing. Waits up to 24 seconds for the network to settle it.
+      security:
+      - sessionCookie: []
+      - sessionCookieHttp: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceHeader'
+      - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - xdr
+              properties:
+                xdr:
+                  type: string
+                  description: The signed transaction, base64 XDR.
+      responses:
+        '200':
+          description: The transaction hash, and `accepted`, `refused` or `pending`.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: '`SubmittedProof` (`services/api/src/proof.ts`) with the pack digest.'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '502':
+          $ref: '#/components/responses/E502'
   /api/assets/{id}/export:
     get:
       operationId: getAssetsIdExport

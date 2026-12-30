@@ -59,7 +59,7 @@ value.
 | `CONCORD_SYNC_CONCURRENCY` | `4` | Assets of one network the indexer works on at once. `1` walks them one after another | Not a whole number from 1 to 32 |
 | `CONCORD_SYNC_ASSET_BUDGET` | `60` | Seconds one asset may index in a pass before the rest of its backlog waits for the next pass. `0` means no limit | Not a whole number from 0 to 3600 |
 | `CONCORD_ORG` | None | A workspace id, or a workspace's exact name | When a command needs a workspace and the value matches none, or matches more than one by name |
-| `CONCORD_PROOF_CONTRACT` | None (the demo deploys its own copy) | A testnet contract ID. Only `pnpm demo:proof` reads it; see [the register proof contract](../contracts/register-proof/README.md) | When it is unset and no Wasm path is given |
+| `CONCORD_PROOF_CONTRACT` | The deployed [register proof contract](../contracts/register-proof/README.md) | The testnet contract that checks a register against Stellar and records its audit pack | Not a contract ID |
 
 Whole numbers are parsed with `Number()`, so `" 5 "` is read as `5` and `5.5` is refused
 (`integer()` in `config.ts`).

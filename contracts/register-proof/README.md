@@ -54,5 +54,4 @@ cd ../..
 pnpm demo:proof "$PWD/contracts/register-proof/target/wasm32v1-none/release/register_proof.wasm"
 ```
 
-To use the contract above instead of deploying another, set `CONCORD_PROOF_CONTRACT` to its address
-and leave out the path.
+Leave out the path to use the contract above instead of deploying another.

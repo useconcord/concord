@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { stream } from "hono/streaming";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { StrKey } from "@stellar/stellar-sdk";
 import { templateCsv } from "@concord/core";
 import { Auth, Conflict, Forbidden, Rejected, Unauthorized, type SessionInfo } from "./auth.js";
 import { authRoutes, clientIp, jsonBody, me, sessions, type ApiOptions } from "./auth-api.js";
@@ -103,6 +104,20 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
       JSON.stringify({ message, componentStack, route, appVersion }),
     );
     return c.body(null, 204);
+  });
+
+  // Public: what a proof says is already on a public ledger, and an auditor has no account here.
+  app.get("/api/proofs/:asset/:pack", async (c) => {
+    if (!options.proofs) throw new NotFound("proofs are not available on this server");
+    const asset = c.req.param("asset");
+    const pack = c.req.param("pack").toLowerCase();
+    if (!StrKey.isValidContract(asset)) throw new Invalid("asset must be a contract ID");
+    if (!/^[0-9a-f]{64}$/.test(pack)) throw new Invalid("pack must be a SHA-256 digest in hex");
+    const wait = limiter.hit(`proofs:${clientIp(c, options.trustProxyHops)}`, 60, 10 * 60_000);
+    if (wait > 0) throw new TooMany(wait);
+    const proof = await options.proofs.byPack(asset, pack);
+    if (!proof) throw new NotFound("no proof is recorded for this audit pack");
+    return c.json({ network: "testnet", contract: options.proofs.contract, ...proof, units: proof.units.toString() });
   });
 
   app.route("/api/auth", authRoutes(auth, { ...options, limiter }));
@@ -538,6 +553,16 @@ export function createApi(tenants: Tenants, auth: Auth, options: ApiOptions): Ho
     c.header("x-concord-pack-sha256", pack.sha256);
     c.header("x-concord-bytes-sha256", pack.bytesSha256);
     return c.body(new Uint8Array(pack.bytes));
+  });
+  priv.post("/assets/:id/proofs/prepare", async (c) => {
+    throttle(c, "proofs", 20, 10 * 60_000);
+    return c.json(await c.var.ws.prepareProof(id(c), c.var.actor));
+  });
+  priv.post("/assets/:id/proofs", async (c) => {
+    throttle(c, "proofs", 20, 10 * 60_000);
+    const input = await jsonBody<{ xdr?: unknown }>(c);
+    if (typeof input.xdr !== "string" || !input.xdr) throw new Invalid("xdr is required");
+    return c.json(await c.var.ws.submitProof(id(c), input.xdr));
   });
   priv.get("/assets/:id/export", (c) => {
     const { ws } = c.var;

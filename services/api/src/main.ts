@@ -7,6 +7,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { createApi } from "./api.js";
 import { Auth } from "./auth.js";
 import { StellarSource } from "./chain.js";
+import { StellarProofs, type ProofChain } from "./proof.js";
 import type { Networks } from "./concord.js";
 import { NETWORK_NAMES, loadConfig, type Config } from "./config.js";
 import { Db } from "./db.js";
@@ -39,6 +40,7 @@ export interface Runtime {
   control: Db;
   auth: Auth;
   tenants: Tenants;
+  proofs: ProofChain;
   close(): void;
 }
 
@@ -56,6 +58,9 @@ export function openRuntime(config: Config): Runtime {
   for (const name of NETWORK_NAMES) {
     networks[name] = { passphrase: config.networks[name].passphrase, chain: new StellarSource(config.networks[name]) };
   }
+  // The contract is deployed on testnet only, so mainnet assets have no proofs yet.
+  const proofs = new StellarProofs(config.networks.testnet, config.proofContract);
+  networks.testnet!.proofs = proofs;
   const tenants = new Tenants(
     fileStore(config.dataDir, { synchronous: config.sqliteSynchronous, checkOnOpen: config.checkOnOpen }),
     networks,
@@ -71,6 +76,7 @@ export function openRuntime(config: Config): Runtime {
     control,
     auth,
     tenants,
+    proofs,
     close() {
       tenants.close();
       control.close();
@@ -145,6 +151,7 @@ export function createServerApp(runtime: Runtime, config: Config): Hono {
     "/",
     createApi(runtime.tenants, runtime.auth, {
       publicUrl: config.publicUrl,
+      proofs: runtime.proofs,
       signup: config.signup,
       ephemeral: config.ephemeral,
       networks: [...NETWORK_NAMES],
