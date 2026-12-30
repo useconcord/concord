@@ -18,7 +18,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { parseUnits } from "@concord/core";
+import type { ProofLine } from "@concord/core";
 import { ChainError } from "./chain.js";
 import type { NetworkConfig } from "./config.js";
 
@@ -28,16 +28,13 @@ import type { NetworkConfig } from "./config.js";
  */
 export const MAX_PROOF_LINES = 190;
 
-export interface ProofLine {
-  account: string;
-  /** In the asset's smallest unit. */
-  units: bigint;
-}
-
 /**
  * Register lines as the contract's map argument. Stellar only accepts a map whose keys are in its
  * own order, and hashing the same bytes gives the `lines_hash` the contract records, so a pack
- * can be tied to the exact lines that were checked. An account may appear once only. */
+ * can be tied to the exact lines that were checked. An account may appear once only.
+ *
+ * `proofLinesXdr` in `@concord/core` writes the same bytes without the SDK, for the browser.
+ */
 export function encodeLines(lines: readonly ProofLine[]): xdr.ScVal {
   const entries = lines.map(({ account, units }) => {
     const address = new Address(account);
@@ -61,26 +58,6 @@ export function encodeLines(lines: readonly ProofLine[]): xdr.ScVal {
 /** The contract's `lines_hash` for these lines, as lower-case hex. */
 export function linesHash(lines: readonly ProofLine[]): string {
   return Buffer.from(hash(Buffer.from(encodeLines(lines).toXDR()))).toString("hex");
-}
-
-/** The parts of an audit pack that decide what is published. */
-export interface ProofPack {
-  asset: { decimals: number };
-  reconciliations: Array<{ id: number; lines: Array<Record<string, unknown>> }>;
-}
-
-/**
- * The register lines an audit pack stands for: every account on the register in the pack's newest
- * reconciliation. Anyone holding the pack can derive the same lines and compare their hash.
- */
-export function packLines(pack: ProofPack): ProofLine[] {
-  const run = pack.reconciliations.reduce<ProofPack["reconciliations"][number] | undefined>(
-    (newest, r) => (newest && newest.id > r.id ? newest : r),
-    undefined,
-  );
-  return (run?.lines ?? [])
-    .filter((l) => Array.isArray(l.holderIds) && l.holderIds.length > 0)
-    .map((l) => ({ account: String(l.address), units: parseUnits(String(l.registerUnits), pack.asset.decimals) }));
 }
 
 /** A line the contract says is wrong. */
@@ -229,7 +206,14 @@ export class StellarProofs implements ProofChain {
     const tx = TransactionBuilder.fromXDR(signedXdr, this.passphrase);
     const id = hex(tx.hash());
     // Sending the same transaction again is harmless: the network answers DUPLICATE.
-    const sent = await this.ask((server) => server.sendTransaction(tx));
+    let sent = await this.ask((server) => server.sendTransaction(tx));
+    for (let i = 0; sent.status === "TRY_AGAIN_LATER" && i < 3; i++) {
+      await sleep(2000);
+      sent = await this.ask((server) => server.sendTransaction(tx));
+    }
+    if (sent.status === "TRY_AGAIN_LATER") {
+      throw new ChainError("Stellar is busy and did not take the transaction. Nothing was published; try again.", "unavailable");
+    }
     if (sent.status === "ERROR") {
       const code = sent.errorResult?.result.type ?? "unknown";
       console.error("register proof: transaction rejected:", code);

@@ -7,6 +7,7 @@ import {
   dividendEntitlements,
   formatUnits,
   observeFlows,
+  packLines,
   parseInstructionsCsv,
   parseJournalCsv,
   parseRegisterCsv,
@@ -43,7 +44,7 @@ import {
 } from "./chain.js";
 import { NETWORK_NAMES, isNetworkName, type NetworkName } from "./config.js";
 import type { Db, Row } from "./db.js";
-import { MAX_PROOF_LINES, RegisterMoved, packLines, type ProofChain, type SubmittedProof } from "./proof.js";
+import { MAX_PROOF_LINES, RegisterMoved, type ProofChain, type SubmittedProof } from "./proof.js";
 import { WebhookSender, newWebhookSecret, webhookUrlProblem, type WebhookEventType } from "./webhook.js";
 
 export class NotFound extends Error {}
@@ -407,7 +408,7 @@ export type PreparedProof =
   | {
       status: "refused";
       reconciliationId: number;
-      breaks: Array<{ account: string; registerUnits: string; chainUnits: string }>;
+      breaks: Array<{ account: string; holderIds: string[]; registerUnits: string; chainUnits: string }>;
     };
 
 export type SyncResult = { added: number; more?: true };
@@ -4182,6 +4183,7 @@ ul { margin: 6px 0 0; padding-left: 20px; }
       reconciliationId: run.id,
       breaks: breaks.map((b) => ({
         account: b.account,
+        holderIds: (run.lines.find((l) => l.address === b.account)?.holderIds as string[] | undefined) ?? [],
         registerUnits: formatUnits(b.registerUnits, asset.decimals),
         chainUnits: formatUnits(b.chainUnits, asset.decimals),
       })),

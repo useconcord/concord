@@ -1,6 +1,7 @@
 import { Asset, Keypair, Operation, TransactionBuilder, Account } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { StellarProofs, linesHash, packLines, RegisterMoved, type Proof, type ProofBreak, type ProofChain, type ProofLine } from "../src/proof.js";
+import { packLines, type ProofLine } from "@concord/core";
+import { StellarProofs, linesHash, RegisterMoved, type Proof, type ProofBreak, type ProofChain } from "../src/proof.js";
 import { loadConfig } from "../src/config.js";
 import { Client, FakeChain, ORIGIN, PASSPHRASE, at, harness, key, u } from "./helpers.js";
 
@@ -117,7 +118,7 @@ describe("publishing a register proof", () => {
     const res = await f.prepare();
     expect(await res.json()).toMatchObject({
       status: "refused",
-      breaks: [{ account: f.a, registerUnits: "101", chainUnits: "100" }],
+      breaks: [{ account: f.a, holderIds: ["H1"], registerUnits: "101", chainUnits: "100" }],
     });
     expect(await f.packs()).toEqual([]);
     expect(f.proofs.prepared).toEqual([]);

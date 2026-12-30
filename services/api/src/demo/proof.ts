@@ -29,7 +29,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { loadConfig } from "../config.js";
-import { encodeLines, linesHash, type ProofLine } from "../proof.js";
+import type { ProofLine } from "@concord/core";
+import { encodeLines, linesHash } from "../proof.js";
 
 const config = loadConfig();
 const testnet = config.networks.testnet;

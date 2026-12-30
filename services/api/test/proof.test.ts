@@ -1,4 +1,5 @@
 import { Address, StrKey, scValToBigInt } from "@stellar/stellar-sdk";
+import { proofLinesXdr } from "@concord/core";
 import { describe, expect, it } from "vitest";
 import { encodeLines, linesHash } from "../src/proof.js";
 
@@ -32,5 +33,14 @@ describe("register proof lines", () => {
   it("refuses an account listed twice", () => {
     const line = { account: account(1), units: 1n };
     expect(() => encodeLines([line, line])).toThrow(/appears twice/);
+    expect(() => proofLinesXdr([line, line])).toThrow(/appears twice/);
+  });
+
+  it("gets the same bytes from core's encoder as from the Stellar SDK", () => {
+    const amounts = [0n, 1n, 50_000_000_000n, 2n ** 64n - 1n, 2n ** 64n, 2n ** 127n - 1n, -1n, -(2n ** 127n)];
+    const lines = [...Array(256).keys()].map((i) => ({ account: account(i), units: amounts[i % amounts.length]! }));
+    for (const set of [[], lines.slice(3, 4), [{ account: contract, units: 7n }, ...lines]]) {
+      expect(Buffer.from(proofLinesXdr(set)).toString("hex")).toBe(Buffer.from(encodeLines(set).toXDR()).toString("hex"));
+    }
   });
 });
