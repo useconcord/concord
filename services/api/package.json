@@ -15,7 +15,8 @@
     "start": "node dist/main.js",
     "cli": "tsx src/cli.ts",
     "demo:testnet": "tsx src/demo/testnet.ts",
-    "demo:load": "tsx src/demo/load.ts"
+    "demo:load": "tsx src/demo/load.ts",
+    "demo:proof": "tsx src/demo/proof.ts"
   },
   "dependencies": {
     "@concord/core": "workspace:*",
