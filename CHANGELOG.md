@@ -42,6 +42,8 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Fixed
 
+- An amount with a very long run of zeros no longer stalls the server while a register is imported;
+  a 200 KB value took 48 seconds to refuse.
 - The CLI answers an unknown flag, or a flag missing its value, with one line that names the
   flag, suggests the closest known one and points to `concord --help`, instead of Node's raw
   parser message (#581).

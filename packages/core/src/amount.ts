@@ -15,7 +15,10 @@ export function parseUnits(input: string, decimals = DEFAULT_DECIMALS): bigint {
   const negative = s.startsWith("-");
   if (negative) s = s.slice(1);
   const [whole = "0", fracRaw = ""] = s.split(".");
-  const frac = fracRaw.replace(/0+$/, "");
+  // Not /0+$/, which backtracks: a long run of zeros in an uploaded file would stall the server.
+  let end = fracRaw.length;
+  while (end > 0 && fracRaw[end - 1] === "0") end--;
+  const frac = fracRaw.slice(0, end);
   if (frac.length > decimals) {
     throw new Error(`"${input}" has more than ${decimals} decimal places`);
   }
