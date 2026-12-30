@@ -839,6 +839,11 @@ async function readBytes(blob: Blob): Promise<Uint8Array> {
   });
 }
 
+/** A file's text, in browsers and in jsdom, which has no `File.text`. */
+export async function readText(file: Blob): Promise<string> {
+  return new TextDecoder().decode(await readBytes(file));
+}
+
 export type CsvEncoding = "utf-8" | "utf-16le" | "utf-16be" | "windows-1252";
 
 /**

@@ -161,6 +161,13 @@ export function SignIn({ error }: { error?: string | undefined }) {
         </a>
         {config.signup === "code" && ". You will need a sign-up code from the operator of this server."}
       </p>
+      <p className="border-t border-line pt-4 text-[13px] text-muted">
+        Were you sent an audit pack?{" "}
+        <a href="#/proof" className="font-medium text-accent hover:underline">
+          Check it against Stellar
+        </a>
+        . No account needed.
+      </p>
     </Frame>
   );
 }

@@ -48,6 +48,7 @@ const Controls = lazy(() => import("./tabs/Controls").then((m) => ({ default: m.
 const Events = lazy(() => import("./tabs/Events").then((m) => ({ default: m.Events })));
 const Export = lazy(() => import("./tabs/Export").then((m) => ({ default: m.Export })));
 const Holdings = lazy(() => import("./tabs/Holdings").then((m) => ({ default: m.Holdings })));
+const ProofPage = lazy(() => import("./ProofPage").then((m) => ({ default: m.ProofPage })));
 const Reconciliation = lazy(() => import("./tabs/Reconciliation").then((m) => ({ default: m.Reconciliation })));
 
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
@@ -626,10 +627,18 @@ function Boot({ error }: { error?: string | undefined }) {
 function Routes() {
   const route = useRoute();
   // Hash routes otherwise preserve the previous scroll position and keyboard focus.
-  useEffect(focusRouteContent, [route.page, route.assetId, route.tab, route.token]);
+  useEffect(focusRouteContent, [route.page, route.assetId, route.tab, route.token, route.pack]);
   const { me } = useSession();
   const error = googleError(route.query.get("error") ?? undefined);
   if (route.page === "invite" && route.token) return <Invite key={route.token} token={route.token} />;
+  // Public, signed in or not: an auditor opens it from a link.
+  if (route.page === "proof") {
+    return (
+      <Suspense fallback={<Boot />}>
+        <ProofPage key={`${route.assetId}/${route.pack}`} asset={route.assetId} pack={route.pack} tx={route.query.get("tx") ?? undefined} />
+      </Suspense>
+    );
+  }
   if (!me) {
     if (route.page === "reset" && route.token) return <Reset token={route.token} />;
     return route.page === "signup" ? <SignUp error={error} /> : <SignIn error={error} />;

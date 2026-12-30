@@ -9,6 +9,7 @@ function shape(route: Route) {
     assetId: route.assetId,
     tab: route.tab,
     token: route.token,
+    pack: route.pack,
     query: Object.fromEntries(route.query),
   };
 }
@@ -35,6 +36,12 @@ describe("parseRoute", () => {
       "sign-in with an error",
       "#/signin?error=google_failed",
       { page: "signin", tab: "reconciliation", query: { error: "google_failed" } },
+    ],
+    ["the proof page", "#/proof", { page: "proof", tab: "reconciliation", query: {} }],
+    [
+      "a proof link",
+      "#/proof/ID/ABCD?tx=ef",
+      { page: "proof", assetId: "ID", pack: "abcd", tab: "reconciliation", query: { tx: "ef" } },
     ],
     ["an asset address with no id", "#/a/", { page: "home", tab: "reconciliation", query: {} }],
     [
