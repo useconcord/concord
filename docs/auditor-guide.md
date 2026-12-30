@@ -96,6 +96,25 @@ digest matches e92d12927b025e092c50566d32f42482be4b3ca141cc9536012ce28d1565e68f
 Change any value in a copy of the file, such as `holdings.supply`, and the script prints
 `DIGEST DOES NOT MATCH` and exits with 1.
 
+## Checking a proof on Stellar
+
+A fund can publish a pack's digest to Stellar from the **Audit export** tab (testnet assets only for
+now). A contract there reads every listed holder's balance itself and records the digest only if the
+register matches; see [`contracts/register-proof`](../contracts/register-proof/README.md).
+
+If you were sent a proof link, open it: no Concord account is needed. If you only have the pack, open
+`#/proof` on any Concord server. Then choose the pack file. The page works out the digest and the
+register lines' hash in your browser, without uploading the file, and compares them with the record:
+
+- **This is the pack Stellar accepted**: the file is unchanged, and its register is the one checked.
+- **This is not the pack Stellar accepted**: the file was edited, or is another pack.
+- **Stellar has no proof for this pack**: it was never published, or the link or file was changed.
+
+The page also shows a Stellar CLI command that asks the contract directly, without Concord.
+
+The contract checks the accounts it is given, at one moment. It cannot tell that a holder was left
+off the register: Concord refuses to publish in that case, but the contract does not check it.
+
 ## What the digest does and does not prove
 
 - **It proves integrity, not origin.** Anyone can recompute a digest after editing a pack. It shows

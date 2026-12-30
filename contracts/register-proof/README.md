@@ -14,10 +14,11 @@ the event.
 | Contract | [`CA2XB7A2ONQS2SKB7UZY53UNW33RGHAWRYXBAFBINHXQB4VFGZ3JMFNN`](https://stellar.expert/explorer/testnet/contract/CA2XB7A2ONQS2SKB7UZY53UNW33RGHAWRYXBAFBINHXQB4VFGZ3JMFNN) |
 | A register that matches: accepted | [`f9eccbde…a5c13d`](https://stellar.expert/explorer/testnet/tx/f9eccbde370e539b758c6c094bda284ad2798151c9c63a2bcc14277fc0a5c13d) |
 | The same register with one share added: refused | [`1beed906…038aff`](https://stellar.expert/explorer/testnet/tx/1beed906af69853c17631a82bf7d6b9b9eb4109117d2be5c364ecc3b91038aff) |
+| A real Concord audit pack: accepted | [`a24850a3…7bbf`](https://stellar.expert/explorer/testnet/tx/a24850a38dd984afce6b11bef7656645ba485b1ea7a51f6911c42b912a227bbf) |
 | Wasm SHA-256 | `bbd6261c42964a423d9b1516bcce749c9543768ccc3e6e40364fe9c43c0b0df4` |
 
-The fund and its holders are invented. In these two transactions the pack digest is a stand-in, not
-the digest of a real audit pack.
+The fund and its holders are invented. In the first two transactions the pack digest is a stand-in;
+the third carries the digest of an audit pack Concord made.
 
 ## Functions
 

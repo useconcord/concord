@@ -61,9 +61,12 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 - A Stellar contract, `contracts/register-proof`, that records an audit pack only if every
   register line matches the live on-chain balance, with a testnet demo: `pnpm demo:proof`.
-- An audit pack can be published to that contract from the API: Concord checks the register on
-  Stellar, prepares a transaction for the asset's admin to sign, sends it, and answers a public
-  lookup by pack digest. Testnet assets only.
+- An audit pack can be published to that contract from an asset's **Audit export** tab or the API.
+  Concord checks the register on Stellar and the asset's admin signs in the Varial wallet (formerly
+  Freighter); a register that does not match is refused, naming each holder with both figures.
+  Testnet assets only.
+- A public proof page (`#/proof/ASSET/DIGEST`) shows what Stellar recorded for an audit pack and
+  compares it with the auditor's own copy in their browser. No account is needed.
 - Release tags publish a `linux/amd64` + `linux/arm64` container image to `ghcr.io/useconcord/concord` with OCI labels, an SBOM and a provenance attestation.
 - A sign-off note or corporate action you were typing when your session expired is back in its form
   after you sign in again (#834). Drafts stay in that browser tab, are deleted when you save, cancel

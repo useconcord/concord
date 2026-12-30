@@ -6,10 +6,10 @@ Short answers to common questions about Concord's architecture, data storage, ne
 
 ### Is Concord read-only? Does it touch private keys or move money?
 
-Yes. Concord is strictly read-only:
+It holds no keys and cannot move money. It sends Stellar one thing, and only when you sign it: a register proof.
 
-- **No custody or signing:** Concord never creates, holds, or accesses private keys, and it provides no endpoints or workflows to sign or submit transactions to the Stellar network ([`services/api/src/chain.ts`](../services/api/src/chain.ts), [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)).
-- **Query-only network activity:** Ledger interaction is confined to querying Stellar RPC (`getEvents`, `getHealth`, `getLedgerEntries`) and Horizon endpoints (`/accounts`, `/assets`) ([`services/api/src/chain.ts`](../services/api/src/chain.ts#L307-L329)).
+- **No custody or signing:** Concord never creates, holds, or accesses private keys, and it never signs. For testnet assets it can prepare a register proof, which the asset's admin signs in their own wallet, and pass it on; it refuses any other transaction ([ADR-0006](./adr/0006-relay-signed-proofs.md), [`services/api/src/chain.ts`](../services/api/src/chain.ts), [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)).
+- **Otherwise query-only:** Apart from register proofs, ledger interaction is confined to querying Stellar RPC (`getEvents`, `getHealth`, `getLedgerEntries`) and Horizon endpoints (`/accounts`, `/assets`) ([`services/api/src/chain.ts`](../services/api/src/chain.ts#L307-L329)).
 - **Reconciliation only:** It compares on-chain events against off-chain books (register, journal, and instruction CSVs) uploaded by workspace users. It never moves funds or executes corporate actions on-chain ([`BRIEF.md`](../BRIEF.md), [`docs/overview.md`](./overview.md#what-it-does)).
 
 ---
