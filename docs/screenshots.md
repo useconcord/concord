@@ -14,6 +14,10 @@ Retake them when a change to the dashboard makes them misleading.
 | `controls-{light,dark}.png` | Controls log and its exceptions |
 | `export-{light,dark}.png` | Audit export tab |
 
+Two more, `proof-refused.png` and `proof-checked.png`, show the [register proof](../contracts/register-proof/README.md)
+on testnet. The script does not take them: they need a published proof and a signature from the
+asset's admin wallet.
+
 ## Steps
 
 You need Google Chrome, the [usual setup](../CONTRIBUTING.md#set-up) and network access to Stellar
