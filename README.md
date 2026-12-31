@@ -24,6 +24,60 @@ in it. [`docs/deploy/render.md`](./docs/deploy/render.md) covers rebuilding the 
 What it does, what it flags, why now and who it is for: [`docs/overview.md`](./docs/overview.md).
 What it deliberately does not do: [`docs/limits.md`](./docs/limits.md); opening balances and per-holder cutoffs: [`docs/baselines.md`](./docs/baselines.md); measured scale limits up to 1M events: [`docs/capacity.md`](./docs/capacity.md).
 
+## Stellar checks the books
+
+A fund's register says who owns what. An auditor reading it has had to trust the fund, or Concord.
+Now neither has to be trusted. The fund clicks **Publish**, and a contract on Stellar reads every
+listed holder's balance itself. If they all match, it records the audit pack's digest for anyone to
+check. If one holder is off by a single share, it refuses, whoever signs.
+
+| | |
+|---|---|
+| <img src="./docs/img/proof-refused.png" alt="Audit export tab: Stellar refused this register. Holder H1 has 5,001 units on the register and 5,000 on Stellar, a difference of one"><br>**Refused.** The register is one share off, so it cannot be published. | <img src="./docs/img/proof-checked.png" alt="Public proof page: This is the pack Stellar accepted, with holders, total units, register lines and whole pack all marked Same"><br>**Checked.** An auditor compares their copy with Stellar's record. No account needed. |
+
+Everything below is on Stellar testnet, and the fund and its holders are invented.
+
+| Proof | Where |
+|---|---|
+| Contract | [`CA2XB7A2ONQS2SKB7UZY53UNW33RGHAWRYXBAFBINHXQB4VFGZ3JMFNN`](https://stellar.expert/explorer/testnet/contract/CA2XB7A2ONQS2SKB7UZY53UNW33RGHAWRYXBAFBINHXQB4VFGZ3JMFNN) ([source](./contracts/register-proof/src/lib.rs)) |
+| Audit pack published from the dashboard: accepted | [`fe860a6c…863321`](https://stellar.expert/explorer/testnet/tx/fe860a6cc74cac1356c4ae0fbd536a506d9d3968219b446a95d3867e49863321) |
+| A register with one share added: refused on chain | [`1beed906…038aff`](https://stellar.expert/explorer/testnet/tx/1beed906af69853c17631a82bf7d6b9b9eb4109117d2be5c364ecc3b91038aff) |
+
+**Check it yourself.** Ask the contract what it recorded, using only the
+[Stellar CLI](https://developers.stellar.org/docs/tools/cli):
+
+```sh
+stellar contract invoke --network testnet --send=no \
+  --id CA2XB7A2ONQS2SKB7UZY53UNW33RGHAWRYXBAFBINHXQB4VFGZ3JMFNN \
+  --source-account GAZ3JTS3LQIMWGGQD6OB2XQI6F5A3WQEGTNGTE2XPYEODRCTK2OVYR5O \
+  -- by_pack --asset CBCWUIDID5Z2CIDUMZJWV7LTIEEYY6XYY74LJOU4BVTOJ7VJRQ5TF6AS \
+  --pack 427695e9fcdd3cc3bf1c3cbd85c4d6468b451265e3c3295d4cd423922b40af15
+```
+
+Or open [the live proof page](https://concord-bobz.onrender.com/#/proof/CBCWUIDID5Z2CIDUMZJWV7LTIEEYY6XYY74LJOU4BVTOJ7VJRQ5TF6AS/427695e9fcdd3cc3bf1c3cbd85c4d6468b451265e3c3295d4cd423922b40af15?tx=fe860a6cc74cac1356c4ae0fbd536a506d9d3968219b446a95d3867e49863321)
+(it can take a minute to wake) and drop in
+[the audit pack from that transaction](./docs/evidence/register-proof-pack.json). The same page is at
+`/#/proof` when you [run Concord yourself](#run-it). Change any number in the file and try again. To run the contract's accept and refuse cases with fresh testnet accounts:
+`pnpm demo:proof`.
+
+The admin signs in their own wallet; Concord holds no keys and cannot move anything
+([ADR-0006](./docs/adr/0006-relay-signed-proofs.md)). The contract cannot see a holder the register
+leaves out (Concord checks that before publishing), and it speaks for one moment, not for later. It
+has not been audited, and mainnet is not supported. More:
+[contract](./contracts/register-proof/README.md), [auditor guide](./docs/auditor-guide.md).
+
+### Built before and during Stellar Hacks: Full Orbit
+
+Concord existed before the event. The submission period opened on 14 December 2026 at 16:00 UTC; the
+last commit before it is [`f971617`](https://github.com/useconcord/concord/commit/f971617f9f82300b6659e44bd48d17b96f746bf9),
+and [everything since](https://github.com/useconcord/concord/compare/f971617f9f82300b6659e44bd48d17b96f746bf9...main) can be compared.
+
+| | |
+|---|---|
+| **Before** | The indexer, reconciler, corporate actions, controls log, audit pack, accounts, command line and dashboard. |
+| **During: this entry** | The register proof contract ([#1543](https://github.com/useconcord/concord/pull/1543)); Publish to Stellar, wallet signing and the public proof page ([#1544](https://github.com/useconcord/concord/pull/1544)). |
+| **During: open-source contributors** | Fixes, tests, documentation and dashboard work merged in the same weeks, such as the import preview ([#1396](https://github.com/useconcord/concord/pull/1396)) and the offline pack verifier ([#1506](https://github.com/useconcord/concord/pull/1506)). The commit history credits each author. |
+
 ## What it looks like
 
 A practice fund on Stellar testnet, checked against invented books that disagree with it in
@@ -136,8 +190,9 @@ root, then `docker compose -f deploy/docker-compose.yml up -d --build`), [Fly.io
 ## Layout and more documentation
 
 Three packages: `packages/core` (the accounting, no I/O), `services/api` (RPC indexer, SQLite
-stores, accounts and workspaces, HTTP API, CLI) and [`apps/web`](./apps/web/README.md) (the dashboard); see
-[`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). Tables: [`docs/schema.md`](./docs/schema.md).
+stores, accounts and workspaces, HTTP API, CLI) and [`apps/web`](./apps/web/README.md) (the
+dashboard); see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). The Soroban contract is in
+[`contracts/register-proof`](./contracts/register-proof/README.md). Tables: [`docs/schema.md`](./docs/schema.md).
 Stellar concepts for finance and compliance readers: [`docs/glossary-stellar.md`](./docs/glossary-stellar.md).
 Architecture decisions: [`docs/adr/`](./docs/adr/README.md).
 
