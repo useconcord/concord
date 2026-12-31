@@ -1,7 +1,7 @@
 # ADR-0006: Relay one kind of transaction, signed outside Concord
 
-- **Status:** Proposed
-- **Date:** 2026-12-30
+- **Status:** Accepted
+- **Date:** 2026-12-31
 - **Deciders:** maintainers
 - **Related:** [ADR-0004](./0004-read-only.md), [`contracts/register-proof`](../../contracts/register-proof/README.md)
 
@@ -28,7 +28,7 @@ Concord may build and relay a call to `publish` on the register proof contract, 
   transaction. No background work prepares or sends a proof.
 - **Testnet only.** Mainnet assets have no proof contract configured, so they are refused.
 
-If accepted, this replaces ADR-0004's statements that Concord builds no transaction and has no route
+This replaces ADR-0004's statements that Concord builds no transaction and has no route
 that takes one. The rest of ADR-0004 stands: no keys, no execution of corporate actions, and its rules
 for proposals that would add signing.
 
