@@ -1,6 +1,6 @@
 # ADR-0004: Read-only by design — no keys, no transactions
 
-- **Status:** Accepted
+- **Status:** Accepted, superseded in part by [ADR-0006](./0006-relay-signed-proofs.md)
 - **Date:** 2026-10-18
 - **Deciders:** maintainers
 - **Related:** [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md), [`SECURITY.md`](../../SECURITY.md)

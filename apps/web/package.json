@@ -15,6 +15,7 @@
   "dependencies": {
     "@concord/core": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
+    "@stellar/varial-sdk": "7.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

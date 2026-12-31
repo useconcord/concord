@@ -27,7 +27,12 @@ const pack = () => screen.getByRole("button", { name: "Download audit pack" });
 /** The CSV button beside a section's title. */
 const csv = (title: string) =>
   within(screen.getByText(title).closest("li")!).getByRole<HTMLButtonElement>("button", { name: "CSV" });
-const disabled = () => screen.getAllByRole<HTMLButtonElement>("button").map((b) => b.disabled);
+/** The download buttons. Publishing to Stellar is separate and stays available. */
+const disabled = () =>
+  screen
+    .getAllByRole<HTMLButtonElement>("button")
+    .filter((b) => b.textContent !== "Publish to Stellar")
+    .map((b) => b.disabled);
 const idle = () => waitFor(() => expect(disabled()).toEqual(Array(10).fill(false)));
 
 /**

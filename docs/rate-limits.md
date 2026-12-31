@@ -26,3 +26,5 @@ Concord enforces fixed-window rate limits and sign-in lockouts using an in-memor
 | Rebuild holdings (`POST /api/assets/:id/rebuild`) | `rebuild:<userId>` | 20 | 10 min | Per authenticated user (`services/api/src/api.ts`) |
 | Reconciliation & corporate-action runs (`POST /reconciliations`, `/registers`, `/actions`, `/actions/:id/reconcile`, `/void`) | `reconcile:<userId>` | 20 | 10 min | Shared per-user bucket (`services/api/src/api.ts`) |
 | Audit pack generation (`POST /api/assets/:id/audit-packs`) | `export:<userId>` | 20 | 10 min | Per authenticated user (`services/api/src/api.ts`) |
+| Register proofs (`POST /api/assets/:id/proofs/prepare`, `/proofs`) | `proofs:<userId>` | 20 | 10 min | Shared per-user bucket (`services/api/src/api.ts`) |
+| Proof lookup (`GET /api/proofs/:asset/:pack`) | `proofs:<ip>` | 60 | 10 min | Per client IP (`services/api/src/api.ts`) |

@@ -1,8 +1,9 @@
 # Architecture
 
 Concord is one Node process: a background indexer, an HTTP API, and the dashboard it serves. It
-reads Stellar and compares what it sees with books a user uploads. It never signs or submits
-anything.
+reads Stellar and compares what it sees with books a user uploads. It never signs anything. The one
+thing it submits is a register proof the asset's admin has signed in their own wallet
+([ADR-0006](./adr/0006-relay-signed-proofs.md)).
 
 ```
  Stellar RPC (getEvents)  ─┐

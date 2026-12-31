@@ -8,3 +8,4 @@ export * from "./movements.js";
 export * from "./distributions.js";
 export * from "./controls.js";
 export * from "./templates.js";
+export * from "./proof.js";

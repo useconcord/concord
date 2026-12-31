@@ -1,7 +1,8 @@
 import { Check, Copy, DownloadSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import { download, type AssetSummary } from "../api";
-import { Badge, Button, ErrorNote, Field, LOCAL_TIME_HINT, Section, inputClass, localToIso, useAction } from "../ui";
+import { Badge, Button, ErrorNote, Field, LOCAL_TIME_HINT, Section, inputClass, localToIso, readText, useAction } from "../ui";
+import { PublishProof } from "../PublishProof";
 import { verifyAuditPack, type VerifyPackResult } from "../verifyPack";
 
 const SECTIONS = [
@@ -58,22 +59,12 @@ export function Export({ asset }: { asset: AssetSummary }) {
       setCopiedDigest(false);
     });
 
-  async function readFileText(file: File): Promise<string> {
-    if (typeof file.text === "function") return file.text();
-    return new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
-      reader.readAsText(file);
-    });
-  }
-
   async function onVerifyFile(file: File | undefined) {
     if (!file) return;
     setVerifyFile(file.name);
     setVerifying(true);
     try {
-      const text = await readFileText(file);
+      const text = await readText(file);
       setVerifyResult(await verifyAuditPack(text));
     } catch {
       setVerifyResult({ valid: false, error: "Could not read the selected file." });
@@ -84,6 +75,7 @@ export function Export({ asset }: { asset: AssetSummary }) {
 
   return (
     <div className="flex flex-col gap-8">
+      {asset.network === "testnet" && <PublishProof asset={asset} />}
       <div className="grid max-w-xl gap-4 md:grid-cols-2">
         <Field label="Period from" hint="Empty starts at the first indexed ledger.">
           <input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} />

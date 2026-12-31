@@ -7,6 +7,7 @@ import {
   dividendEntitlements,
   formatUnits,
   observeFlows,
+  packLines,
   parseInstructionsCsv,
   parseJournalCsv,
   parseRegisterCsv,
@@ -43,6 +44,7 @@ import {
 } from "./chain.js";
 import { NETWORK_NAMES, isNetworkName, type NetworkName } from "./config.js";
 import type { Db, Row } from "./db.js";
+import { MAX_PROOF_LINES, RegisterMoved, type ProofChain, type SubmittedProof } from "./proof.js";
 import { WebhookSender, newWebhookSecret, webhookUrlProblem, type WebhookEventType } from "./webhook.js";
 
 export class NotFound extends Error {}
@@ -84,6 +86,8 @@ export interface ActivityEntry {
 export interface NetworkHandle {
   passphrase: string;
   chain?: ChainSource;
+  /** The register proof contract on this network, where there is one. */
+  proofs?: ProofChain;
 }
 
 /** The networks a workspace can read. One process serves both. */
@@ -384,6 +388,28 @@ export interface ConcordOptions {
   /** Milliseconds clock, for tests. */
   now?: () => number;
 }
+
+/** What `prepareProof` answers: a transaction to sign, or the lines Stellar says are wrong. */
+export type PreparedProof =
+  | {
+      status: "ready";
+      reconciliationId: number;
+      packId: number;
+      /** The audit pack's SHA-256 content digest. */
+      pack: string;
+      holders: number;
+      units: string;
+      contract: string;
+      passphrase: string;
+      xdr: string;
+      /** The account that has to sign: the asset's admin. */
+      signer: string;
+    }
+  | {
+      status: "refused";
+      reconciliationId: number;
+      breaks: Array<{ account: string; holderIds: string[]; registerUnits: string; chainUnits: string }>;
+    };
 
 export type SyncResult = { added: number; more?: true };
 
@@ -4090,7 +4116,10 @@ ul { margin: 6px 0 0; padding-left: 20px; }
     actor?: Actor,
     options: { signingKey?: string } = {},
   ): AuditPackEntry {
-    const pack = this.auditExport(ref, period, options);
+    return this.storePack(this.auditExport(ref, period, options), actor);
+  }
+
+  private storePack(pack: ReturnType<Concord["auditExport"]>, actor?: Actor): AuditPackEntry {
     const bytes = Buffer.from(JSON.stringify(pack), "utf8");
     const id = this.db.insert(
       `INSERT INTO audit_packs (asset_id, period_from, period_to, sha256, bytes_sha256, size, body, created_by, created_by_id, created_at)
@@ -4107,6 +4136,98 @@ ul { margin: 6px 0 0; padding-left: 20px; }
       pack.generatedAt,
     );
     return this.auditPacks(pack.asset.id).find((p) => p.id === id)!;
+  }
+
+  private proofsFor(asset: AssetRecord): ProofChain {
+    const proofs = this.networks[asset.network]?.proofs;
+    if (!proofs) throw new Invalid("Proofs can be published for testnet assets only.");
+    return proofs;
+  }
+
+  /**
+   * Ask the register proof contract about the newest reconciliation's register and, if every line
+   * matches the live balance, archive the audit pack and return a transaction for the asset's
+   * admin to sign. Nothing is published here, and nothing is archived when the contract refuses.
+   *
+   * The contract cannot see what it is not given: a chain holder missing from the register, or
+   * units held without an account. Those are refused here, whether or not they were signed off.
+   */
+  async prepareProof(ref: string, actor?: Actor): Promise<PreparedProof> {
+    const asset = this.asset(ref);
+    const proofs = this.proofsFor(asset);
+    const latest = this.db.get<{ id: number }>("SELECT id FROM runs WHERE asset_id = ? ORDER BY id DESC LIMIT 1", asset.id);
+    if (!latest) throw new Invalid("Reconcile a register first: there is nothing to publish yet.");
+    const run = this.run(latest.id);
+    // A pack ends at the last ledger read unless told otherwise; a newer register must be in it.
+    const pack = this.auditExport(asset.id, asset.syncedAt && asset.syncedAt > run.asOf ? {} : { to: run.asOf });
+    const missing = run.breaks.filter((b) => b.type === "MISSING_IN_REGISTER").length;
+    if (missing > 0) {
+      throw new Invalid(
+        `${missing} on-chain ${missing === 1 ? "holder is" : "holders are"} not on the register. ` +
+          "Add them, or mark the account as kept off the register, then reconcile again.",
+      );
+    }
+    if (run.breaks.some((b) => b.type === "UNMAPPED_HOLDER")) {
+      throw new Invalid("Some register units have no Stellar account, so Stellar cannot check them.");
+    }
+    if (run.breaks.some((b) => b.type === "INCOMPLETE_HISTORY")) {
+      throw new Invalid("Concord has not seen this asset's full history. Take a baseline and reconcile again.");
+    }
+    const lines = packLines(pack);
+    if (lines.length === 0) throw new Invalid("The register has no holders to check.");
+    if (lines.length > MAX_PROOF_LINES) {
+      throw new Invalid(`One proof covers up to ${MAX_PROOF_LINES} holders; this register has ${lines.length}.`);
+    }
+    const refused = (breaks: Awaited<ReturnType<ProofChain["check"]>>): PreparedProof => ({
+      status: "refused",
+      reconciliationId: run.id,
+      breaks: breaks.map((b) => ({
+        account: b.account,
+        holderIds: (run.lines.find((l) => l.address === b.account)?.holderIds as string[] | undefined) ?? [],
+        registerUnits: formatUnits(b.registerUnits, asset.decimals),
+        chainUnits: formatUnits(b.chainUnits, asset.decimals),
+      })),
+    });
+    const breaks = await proofs.check(asset.id, lines);
+    if (breaks.length > 0) return refused(breaks);
+
+    let transaction: { xdr: string; signer: string };
+    try {
+      transaction = await proofs.prepare(asset.id, pack.sha256, lines);
+    } catch (err) {
+      if (err instanceof RegisterMoved) return refused(await proofs.check(asset.id, lines));
+      throw err;
+    }
+    // The same content always has the same digest, so a second try reuses the archived pack.
+    const archived = this.auditPacks(asset.id).find((p) => p.sha256 === pack.sha256) ?? this.storePack(pack, actor);
+    return {
+      status: "ready",
+      reconciliationId: run.id,
+      packId: archived.id,
+      pack: pack.sha256,
+      holders: lines.length,
+      units: formatUnits(lines.reduce((sum, l) => sum + l.units, 0n), asset.decimals),
+      contract: proofs.contract,
+      passphrase: proofs.passphrase,
+      ...transaction,
+    };
+  }
+
+  /** Send a transaction from `prepareProof` once the asset's admin has signed it. */
+  async submitProof(ref: string, signedXdr: string): Promise<SubmittedProof & { pack: string }> {
+    const asset = this.asset(ref);
+    const proofs = this.proofsFor(asset);
+    let call: { asset: string; pack: string };
+    try {
+      call = proofs.read(signedXdr);
+    } catch {
+      throw new Invalid("That is not a signed register proof.");
+    }
+    // Only what this workspace prepared: Concord does not relay other people's transactions.
+    if (call.asset !== asset.id || !this.auditPacks(asset.id).some((p) => p.sha256 === call.pack)) {
+      throw new Invalid("That proof was not prepared for this asset.");
+    }
+    return { ...(await proofs.submit(signedXdr)), pack: call.pack };
   }
 
   /** The archived audit packs of one asset, newest first, without their contents. */

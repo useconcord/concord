@@ -11,10 +11,12 @@ export const TABS = [
 export type TabKey = (typeof TABS)[number][0];
 
 export interface Route {
-  page: "home" | "asset" | "settings" | "signin" | "signup" | "invite" | "reset";
+  page: "home" | "asset" | "settings" | "signin" | "signup" | "invite" | "reset" | "proof";
   assetId?: string;
   tab: TabKey;
   token?: string;
+  /** On a proof page, the audit pack digest the link names. */
+  pack?: string;
   query: URLSearchParams;
 }
 
@@ -32,6 +34,9 @@ export function parseRoute(hash: string): Route {
     return { ...base, page: "asset", assetId: first, tab: known ? (second as TabKey) : "reconciliation" };
   }
   if ((scope === "invite" || scope === "reset") && first) return { ...base, page: scope, token: first };
+  if (scope === "proof") {
+    return { ...base, page: "proof", ...(first && second ? { assetId: first, pack: second.toLowerCase() } : {}) };
+  }
   if (scope === "settings" || scope === "signin" || scope === "signup") return { ...base, page: scope };
   return { ...base, page: "home" };
 }

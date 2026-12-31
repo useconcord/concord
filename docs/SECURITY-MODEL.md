@@ -14,8 +14,10 @@ references point at the authoritative lines. For how to report a problem, see
   sign-up codes, invitation and password-reset tokens, all in the control database.
 - **Reconciliation output.** Breaks, sign-off notes and audit exports derived from the above.
 
-Concord never holds Stellar keys and never moves money. Chain data is read-only public input,
-fetched outbound from RPC and Horizon.
+Concord never holds Stellar keys and never moves money. Chain data is public input, fetched outbound
+from RPC and Horizon. The one thing it sends to Stellar is a register proof that the asset's admin has
+signed in their own wallet: a contract call that records a digest and can move nothing. Any other
+transaction is refused ([ADR-0006](./adr/0006-relay-signed-proofs.md)).
 
 ## Trust boundaries
 

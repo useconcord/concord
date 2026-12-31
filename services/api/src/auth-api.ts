@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
+import type { ProofChain } from "./proof.js";
 import { Auth, Conflict, Forbidden, Rejected, Unauthorized, type GoogleProfile, type SessionInfo } from "./auth.js";
 import { DEFAULT_EXPLORER_URL, type NetworkName } from "./config.js";
 import { Invalid } from "./concord.js";
@@ -22,6 +23,8 @@ export interface ApiOptions {
   passwordHelp?: string;
   /** Explorer URL template with {network}, {kind}, {id} placeholders. */
   explorerUrl?: string;
+  /** Looks up published register proofs for the public proof page. */
+  proofs?: ProofChain;
   /** For tests. */
   fetch?: typeof fetch;
   limiter?: RateLimiter;

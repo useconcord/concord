@@ -457,3 +457,45 @@ export interface Controls {
   breaks: Break[];
   openBreaks: number;
 }
+
+/** What Stellar says about the newest reconciled register: a transaction to sign, or the lines that are wrong. */
+export type PreparedProof =
+  | {
+      status: "ready";
+      reconciliationId: number;
+      packId: number;
+      pack: string;
+      holders: number;
+      units: string;
+      contract: string;
+      passphrase: string;
+      xdr: string;
+      signer: string;
+    }
+  | {
+      status: "refused";
+      reconciliationId: number;
+      breaks: Array<{ account: string; holderIds: string[]; registerUnits: string; chainUnits: string }>;
+    };
+
+export interface SubmittedProof {
+  hash: string;
+  status: "accepted" | "refused" | "pending";
+  pack: string;
+}
+
+/** What the register proof contract recorded. */
+export interface PublishedProof {
+  network: Network;
+  contract: string;
+  seq: number;
+  asset: string;
+  publisher: string;
+  pack: string;
+  linesHash: string;
+  holders: number;
+  /** In the asset's smallest unit. */
+  units: string;
+  ledger: number;
+  closedAt: string;
+}
